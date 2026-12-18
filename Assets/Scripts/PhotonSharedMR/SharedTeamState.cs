@@ -94,6 +94,7 @@ public struct LocalHoldState
     public long grasp_candidate_object_id;
     public bool held_object_valid;
     public long held_object_id;
+    public CanonicalBottleIdentity? canonical_held_key;
     public bool source_timestamp_valid;
     public ulong source_timestamp;
     public ulong sequence;
@@ -110,6 +111,7 @@ public struct PairSemanticState
     public long grasp_candidate_object_id;
     public bool held_object_valid;
     public long held_object_id;
+    public CanonicalBottleIdentity? canonical_held_key;
     public ulong source_sequence;
     public bool source_timestamp_valid;
     public ulong source_timestamp;
@@ -168,6 +170,8 @@ public sealed class PairSemanticStateReducer
             grasp_candidate_object_id = source.valid && source.grasp_candidate_valid ? source.grasp_candidate_object_id : -1,
             held_object_valid = source.valid && source.holds_object && source.held_object_valid,
             held_object_id = source.valid && source.holds_object && source.held_object_valid ? source.held_object_id : -1,
+            canonical_held_key = source.valid && source.canonical_held_key.HasValue
+                && source.canonical_held_key.Value.IsValid ? source.canonical_held_key : null,
             source_sequence = source.sequence,
             source_timestamp_valid = source.source_timestamp_valid,
             source_timestamp = source.source_timestamp,
@@ -203,7 +207,11 @@ public sealed class PairSemanticStateReducer
         {
             state.valid = false;
             state.holds_object = false;
+            state.grasp_candidate_valid = false;
+            state.grasp_candidate_object_id = -1;
+            state.held_object_valid = false;
             state.held_object_id = -1;
+            state.canonical_held_key = null;
         }
         return state;
     }

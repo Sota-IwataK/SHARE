@@ -16,10 +16,14 @@ public sealed class ManualHandoverSessionNetwork :
     public const int RetiredSessionCapacity = 16;
     public static ManualHandoverSessionNetwork Instance { get; private set; }
     public ManualHandoverEventDiagnostic LastDiagnostic { get; private set; }
+    private int observedFailureAuthority = int.MinValue;
+    private long failureAuthorityFenceMilliseconds = long.MaxValue;
 
 #if FUSION_WEAVER && FUSION2
     [Networked] private int LifecycleStateValue { get; set; }
     [Networked] private NetworkBool SessionValid { get; set; }
+    [Networked] private int FailureStateValue { get; set; }
+    [Networked] private long FailureSessionStartedAtValue { get; set; }
     [Networked] private int RetiredSessionCountValue { get; set; }
     [Networked, Capacity(RetiredSessionCapacity)]
     private NetworkArray<NetworkString<_128>> RetiredSessionIdsValue => default;
@@ -50,6 +54,91 @@ public sealed class ManualHandoverSessionNetwork :
     public override void Spawned() { Instance = this; }
     public override void Despawned(NetworkRunner runner, bool hasState)
     { if (Instance == this) Instance = null; }
+
+    public override void FixedUpdateNetwork()
+    {
+        if (Object == null || Runner == null) return;
+        int authority = Object.StateAuthority.PlayerId;
+        if (authority != observedFailureAuthority)
+        {
+            observedFailureAuthority = authority;
+            failureAuthorityFenceMilliseconds = AuthorityTimeMilliseconds();
+            return;
+        }
+        if (!HasStateAuthority || FailureStateValue != (int)ManualHandoverFailureState.Clear
+            || !TryReadLifecycle(out ManualHandoverSessionLifecycleSnapshot lifecycle)
+            || lifecycle.State != ManualHandoverSessionLifecycleState.Active
+            || !lifecycle.HasRetainedSession
+            || !SharedTeamState.TryReadControl(out SharedControlState control)) return;
+        SharedPairSemanticStateNetwork pairNetwork = SharedPairSemanticStateNetwork.Instance;
+        if (pairNetwork == null || pairNetwork.Object == null || pairNetwork.Runner != Runner)
+            return;
+        ManualHandoverSession session = lifecycle.RetainedSession.Session;
+        if (!SharedTeamState.TryReadPair(session.RoleBinding.GiverParticipantId,
+                out PairSemanticState giver)
+            || !SharedTeamState.TryReadPair(session.RoleBinding.ReceiverParticipantId,
+                out PairSemanticState receiver)) return;
+        var observation = new ManualHandoverFailureObservation(
+            lifecycle.State, session, control.task_phase,
+            control.owner_type, control.owner_id, giver, receiver,
+            true, true, AreBoundParticipantsConnected(session),
+            AuthorityTimeMilliseconds(), FailureSessionStartedAtValue,
+            failureAuthorityFenceMilliseconds, pairNetwork.StaleAfterMilliseconds);
+        ManualHandoverFailureState next = ManualHandoverFailureLatchContract.Advance(
+            (ManualHandoverFailureState)FailureStateValue, observation,
+            out ManualHandoverFailureReason reason);
+        if (next != ManualHandoverFailureState.Latched) return;
+        FailureStateValue = (int)next;
+        Debug.Log("[ManualHandoverSession] FAILURE_LATCH session="
+            + session.CoordinationSessionId + " target=" + session.TargetBottleKey
+            + " reason=" + reason + " phase=" + control.task_phase
+            + " giverWriter=" + giver.session_id + ":" + giver.source_sequence
+            + " receiverWriter=" + receiver.session_id + ":" + receiver.source_sequence);
+    }
+
+    private bool AreBoundParticipantsConnected(ManualHandoverSession session)
+    {
+        bool giver = false;
+        bool receiver = false;
+        NetworkUserAvatar[] avatars = FindObjectsByType<NetworkUserAvatar>(
+            FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+        foreach (NetworkUserAvatar avatar in avatars)
+        {
+            if (avatar == null || !avatar.IsNetworkStateReady || avatar.Object == null
+                || avatar.Runner != Runner) continue;
+            bool active = false;
+            foreach (PlayerRef player in Runner.ActivePlayers)
+                if (player == avatar.Object.InputAuthority
+                    || player == avatar.Object.StateAuthority) { active = true; break; }
+            if (!active) continue;
+            if (avatar.ParticipantId == session.RoleBinding.GiverParticipantId) giver = true;
+            if (avatar.ParticipantId == session.RoleBinding.ReceiverParticipantId) receiver = true;
+        }
+        return giver && receiver;
+    }
+
+    private bool HasLiveFailureAuthority()
+    {
+        if (Object == null || Runner == null || !Runner.IsRunning) return false;
+        foreach (PlayerRef player in Runner.ActivePlayers)
+            if (player == Object.StateAuthority) return true;
+        return false;
+    }
+
+    /// <summary>Coordination entry point; validates the independent object owner before activation.</summary>
+    public bool TryInitializeCoordinatedSession(ManualHandoverSession session, out string reason)
+    {
+        if (Runner == null || !Runner.IsRunning)
+        { reason = "RunnerUnavailable"; return false; }
+        if (!HasStateAuthority) { reason = "NoStateAuthority"; return false; }
+        SharedTeamControlStateNetwork control = SharedTeamControlStateNetwork.Instance;
+        if (control == null || control.Object == null || control.Runner != Runner
+            || !SharedTeamControlStateNetwork.TryRead(out SharedControlState state))
+        { reason = "OwnershipUnavailable"; return false; }
+        if (!ManualHandoverOwnershipSemantics.IsCurrentGiverOwner(state, session))
+        { reason = "OwnershipMismatch"; return false; }
+        return TryInitializeSession(session, out reason);
+    }
 
     public bool TryInitializeSession(ManualHandoverSession session, out string reason)
     {
@@ -99,6 +188,7 @@ public sealed class ManualHandoverSessionNetwork :
         RetiredSessionIdsValue.Set(RetiredSessionCountValue, encodedRetiredId);
         RetiredSessionCountValue++;
         LifecycleStateValue = (int)ManualHandoverSessionLifecycleState.Retired;
+        FailureStateValue = (int)ManualHandoverFailureState.Unknown;
         reason = "Accepted";
         return true;
     }
@@ -230,6 +320,9 @@ public sealed class ManualHandoverSessionNetwork :
         AuthorityAcceptedSequenceValue = snapshot.AuthorityAcceptedSequence;
         AuthorityAcceptedTimestampValue = snapshot.AuthorityAcceptedTimestamp;
         AuthorityClockDomainValue = authorityClock;
+        FailureSessionStartedAtValue = snapshot.AuthorityAcceptedTimestamp;
+        FailureStateValue = (int)ManualHandoverFailureLatchContract.BeginSession(
+            ManualHandoverSessionLifecycleState.Active, session);
         LastDiagnostic = default;
         LifecycleStateValue = (int)ManualHandoverSessionLifecycleState.Active;
         SessionValid = true;
@@ -369,6 +462,10 @@ public sealed class ManualHandoverSessionNetwork :
         LastDiagnostic = new ManualHandoverEventDiagnostic(type, sessionId, participant, target,
             sourceSequence, sourceTimestamp, sourceClock, AuthorityAcceptedSequenceValue,
             AuthorityAcceptedTimestampValue, AuthorityClockDomainValue.ToString(), result);
+        if (SharedMREvaluationProbe.Active != null)
+            SharedMREvaluationProbe.Active.RecordSessionDiagnostic(
+                sessionId, result.ToString(),
+                sourceSequence <= long.MaxValue ? (long)sourceSequence : -1L);
         Debug.Log("[ManualHandover] event=" + type + " session=" + sessionId
             + " participant=" + participant + " target=" + target
             + " sourceSequence=" + sourceSequence + " sourceTimestamp=" + sourceTimestamp
@@ -430,6 +527,29 @@ public sealed class ManualHandoverSessionNetwork :
             return false;
         }
         snapshot = lifecycle.CaptureSnapshot();
+        return true;
+#else
+        return false;
+#endif
+    }
+
+    /// <summary>Reads the failure latch only for a live, authority-owned coordination session.</summary>
+    public static bool TryReadFailureState(
+        out ManualHandoverFailureState failure, out string coordinationSessionId)
+    {
+        failure = ManualHandoverFailureState.Unknown;
+        coordinationSessionId = null;
+#if FUSION_WEAVER && FUSION2
+        ManualHandoverSessionNetwork item = Instance;
+        if (item == null || !item.HasLiveFailureAuthority()
+            || !TryReadLifecycle(out ManualHandoverSessionLifecycleSnapshot lifecycle)
+            || lifecycle.State != ManualHandoverSessionLifecycleState.Active
+            || !lifecycle.HasRetainedSession
+            || (item.FailureStateValue != (int)ManualHandoverFailureState.Clear
+                && item.FailureStateValue != (int)ManualHandoverFailureState.Latched))
+            return false;
+        failure = (ManualHandoverFailureState)item.FailureStateValue;
+        coordinationSessionId = lifecycle.RetainedSession.Session.CoordinationSessionId;
         return true;
 #else
         return false;

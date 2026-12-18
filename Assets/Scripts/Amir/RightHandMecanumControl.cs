@@ -107,6 +107,11 @@ public class RightHandMecanumControl : MonoBehaviour
     private bool lastInputPoseUsable;
     private bool lastCanPublish;
     private float lastPublishTime = -1f;
+    private readonly LocalRosInputPublisher inputPublisher = new LocalRosInputPublisher(RosInputTopicKey.RightHandMecanumInput);
+    private int observedBindingRevision = -1;
+    private bool transportWasReady;
+    private bool stopPending = true;
+    private bool lastPublishAccepted;
 
     public bool IsHandTracked => lastInputPoseUsable;
     public bool IsGestureHolding => state == MecanumState.RIGHT_HAND_HOLDING;
@@ -120,8 +125,11 @@ public class RightHandMecanumControl : MonoBehaviour
     public float ForwardInput => lastDeltaZ;
     public float StrafeInput => lastDeltaX;
     public float RotationInput => lastRollDelta;
-    public string PublishTopic => topicName;
+    public string PublishTopic => string.IsNullOrEmpty(resolvedTopicName) ? topicName : resolvedTopicName;
     public float LastPublishTime => lastPublishTime;
+    public int PublishCount => publishCount;
+    public bool StopPending => stopPending;
+    public float[] LastInputValues => new[] {lastActive ? 1f : 0f,lastDeltaX,lastDeltaZ,lastRollDelta};
     public string CurrentStateText
     {
         get
@@ -187,6 +195,8 @@ public class RightHandMecanumControl : MonoBehaviour
 
     private void OnEnable()
     {
+        stopPending=true; transportWasReady=false;
+        state=MecanumState.IDLE; gestureClosedLatched=false;
         if (Application.isPlaying)
         {
             EnsurePublisher();
@@ -219,6 +229,25 @@ public class RightHandMecanumControl : MonoBehaviour
         lastInputPoseUsable = poseAvailableForDrive;
         bool handClosed = poseAvailableForDrive && IsRightHandClosed(hasPose);
         lastHoldTime = state == MecanumState.RIGHT_HAND_HOLDING ? Time.time - holdStartTime : 0f;
+
+        EnsurePublisher();
+        bool ready=inputPublisher.Ready(false,out string reason);
+        if (observedBindingRevision != inputPublisher.BindingRevision || transportWasReady != ready) {
+            observedBindingRevision=inputPublisher.BindingRevision;
+            state=MecanumState.IDLE; gestureClosedLatched=false; stopPending=true;
+            lastStateTransitionReason="input_connection_or_permission_changed";
+        }
+        transportWasReady=ready;
+        if (stopPending) {
+            PublishMecanumInput(false,0f,0f,0f,true);
+            if (lastPublishAccepted) stopPending=false;
+        }
+        ShareInputMetrics.State(RosInputTopicKey.RightHandMecanumInput,state.ToString(),hasPose,
+            stopPending ? "STOP pending: "+inputPublisher.Reason : reason);
+        if (!ready || stopPending) {
+            lastCanPublish=false; lastPublishSkipReason=reason;
+            SetPopupVisible(false,string.Empty); LogDebugOncePerSecond(); return;
+        }
 
         switch (state)
         {
@@ -291,6 +320,10 @@ public class RightHandMecanumControl : MonoBehaviour
         float deltaX = Mathf.Clamp(handPosition.x - anchorPosition.x, -maxDeltaX, maxDeltaX);
         float deltaZ = Mathf.Clamp(handPosition.z - anchorPosition.z, -maxDeltaZ, maxDeltaZ);
         float rollDelta = CalculateRollDeltaRad(handRotation);
+        if (float.IsNaN(deltaX)||float.IsInfinity(deltaX)||float.IsNaN(deltaZ)||float.IsInfinity(deltaZ)
+            ||float.IsNaN(rollDelta)||float.IsInfinity(rollDelta)) {
+            BeginHandOpenStop("invalid_hand_pose"); return;
+        }
         PublishMecanumInput(true, deltaX, deltaZ, rollDelta, false);
     }
 
@@ -509,6 +542,7 @@ public class RightHandMecanumControl : MonoBehaviour
 
     private void PublishMecanumInput(bool active, float deltaX, float deltaZ, float rollDelta, bool force)
     {
+        lastPublishAccepted=false;
         if (!Application.isPlaying || string.IsNullOrWhiteSpace(topicName))
         {
             lastPublishSkipReason = "not_playing_or_empty_topic";
@@ -531,12 +565,6 @@ public class RightHandMecanumControl : MonoBehaviour
         lastRollDelta = clampedRollDelta;
 
         EnsurePublisher();
-        lastCanPublish = CanPublish();
-        if (!lastCanPublish)
-        {
-            return;
-        }
-
         var message = new Float32MultiArrayMsg
         {
             data = new[]
@@ -547,7 +575,11 @@ public class RightHandMecanumControl : MonoBehaviour
                 clampedRollDelta
             }
         };
-        ros.Publish(resolvedTopicName, message);
+        if (!inputPublisher.TryPublish(message,!active)) {
+            lastCanPublish=false; lastPublishSkipReason=inputPublisher.Reason; return;
+        }
+        lastCanPublish=true;
+        lastPublishAccepted=true;
         nextPublishTime = Time.time + publishInterval;
         lastPublishInterval = lastPublishTime >= 0f ? Time.time - lastPublishTime : 0f;
         lastPublishTime = Time.time;
@@ -555,79 +587,39 @@ public class RightHandMecanumControl : MonoBehaviour
         lastPublishSkipReason = "None";
     }
 
+    private void StopForPause(string reason)
+    {
+        if (!Application.isPlaying) return;
+        state=MecanumState.IDLE; gestureClosedLatched=false; stopPending=true; transportWasReady=false;
+        lastStateTransitionReason=reason;
+        PublishMecanumInput(false,0f,0f,0f,true);
+        if (lastPublishAccepted) stopPending=false;
+    }
+    private void OnDisable() { StopForPause("component_disabled"); }
+    private void OnApplicationPause(bool paused)
+    {
+        if (!paused) return;
+        ShareInputSession.PauseActive("Headset application paused."); StopForPause("application_paused");
+    }
+    private void OnApplicationFocus(bool focused)
+    {
+        if (focused) return;
+        ShareInputSession.PauseActive("Headset focus lost."); StopForPause("focus_lost");
+    }
+
     private void EnsurePublisher()
     {
-        if (!Application.isPlaying || string.IsNullOrWhiteSpace(topicName))
-        {
-            return;
-        }
-
-        ros ??= ROSConnection.GetOrCreateInstance();
-        if (!RosTopicProvider.TryResolveTopic(
-                RosInputTopicKey.RightHandMecanumInput,
-                topicName,
-                out resolvedTopicName,
-                out _))
-        {
-            publisherRegistered = false;
-            return;
-        }
-
-        if (registeredTopic == resolvedTopicName && publisherRegistered)
-        {
-            return;
-        }
-
-        Ros2MessageRegistryCompatibility.EnsureRegistered();
-        ros.RegisterPublisher<Float32MultiArrayMsg>(resolvedTopicName, queueSize, false);
-        registeredTopic = resolvedTopicName;
-        publisherRegistered = true;
-        publisherReadyRealtime = Time.realtimeSinceStartup + PublisherRegistrationSettleSeconds;
-        loggedPublishSkippedBeforeRegistration = false;
-        // Debug.Log(
-        //     "[RightHandMecanumControl] RegisterPublisher " + topicName +
-        //     " messageType=" + MessageRegistry.GetRosMessageName<Float32MultiArrayMsg>() +
-        //     " readyAfter=" + PublisherRegistrationSettleSeconds.ToString("F2") + "s");
+        if (!Application.isPlaying || string.IsNullOrWhiteSpace(topicName)) return;
+        inputPublisher.Ensure<Float32MultiArrayMsg>(topicName,queueSize);
+        ros=inputPublisher.Ros; resolvedTopicName=inputPublisher.Topic;
+        registeredTopic=resolvedTopicName; publisherRegistered=inputPublisher.Registered;
     }
 
     private bool CanPublish()
     {
-        if (ros == null || !publisherRegistered)
-        {
-            lastCanPublish = false;
-            lastPublishSkipReason = "publisher_not_registered";
-            LogPublishSkippedBeforeRegistration("publisher is not registered");
-            return false;
-        }
-
-        if (!RosTopicProvider.CanPublish(RosInputTopicKey.RightHandMecanumInput, out string rosUserReason)
-            || string.IsNullOrWhiteSpace(resolvedTopicName))
-        {
-            lastCanPublish = false;
-            lastPublishSkipReason = string.IsNullOrWhiteSpace(rosUserReason) ? "ros_user_session_not_ready" : rosUserReason;
-            LogPublishSkippedBeforeRegistration(lastPublishSkipReason);
-            return false;
-        }
-
-        if (ros.HasConnectionError)
-        {
-            lastCanPublish = false;
-            lastPublishSkipReason = "ros_connection_error";
-            LogPublishSkippedBeforeRegistration("ROS connection is not ready");
-            return false;
-        }
-
-        if (Time.realtimeSinceStartup < publisherReadyRealtime)
-        {
-            lastCanPublish = false;
-            lastPublishSkipReason = "publisher_registration_settling";
-            LogPublishSkippedBeforeRegistration("waiting for ROS-TCP publisher registration to settle");
-            return false;
-        }
-
-        loggedPublishSkippedBeforeRegistration = false;
-        lastCanPublish = true;
-        return true;
+        bool ready=inputPublisher.Ready(false,out string reason);
+        lastCanPublish=ready; lastPublishSkipReason=reason;
+        return ready;
     }
 
     private void LogPublishSkippedBeforeRegistration(string reason)

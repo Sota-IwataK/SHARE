@@ -2,6 +2,7 @@ using System;
 using Fusion;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 [DisallowMultipleComponent]
 public sealed class BottleOutOfRangeEffectController : MonoBehaviour
@@ -251,20 +252,31 @@ public sealed class BottleOutOfRangeEffectController : MonoBehaviour
         });
         warningMarker.localPosition = new Vector3(0f, labelLocalY - 0.035f, 0f);
 
-        outOfRangeLabelRoot = NewChild(effectRoot, "OutOfRangeLabelRoot");
-        outOfRangeLabelRoot.localPosition = new Vector3(0f, labelLocalY, 0f);
-        Transform labelTransform = NewChild(outOfRangeLabelRoot, "OutOfRangeLabel");
-        outOfRangeLabel = labelTransform.gameObject.AddComponent<TextMeshPro>();
-        labelRenderer = outOfRangeLabel.GetComponent<Renderer>();
-        outOfRangeLabel.text = "OUT OF RANGE";
-        outOfRangeLabel.alignment = TextAlignmentOptions.Center;
-        outOfRangeLabel.fontSize = 1.8f;
-        outOfRangeLabel.fontStyle = FontStyles.Bold;
-        outOfRangeLabel.color = warningColor;
-        outOfRangeLabel.enableWordWrapping = false;
-        labelTransform.localPosition = Vector3.zero;
-        labelTransform.localScale = Vector3.one * 0.035f;
+        if (SupportsRuntimeTextLabel(SystemInfo.graphicsDeviceType))
+        {
+            outOfRangeLabelRoot = NewChild(effectRoot, "OutOfRangeLabelRoot");
+            outOfRangeLabelRoot.localPosition = new Vector3(0f, labelLocalY, 0f);
+            Transform labelTransform = NewChild(outOfRangeLabelRoot, "OutOfRangeLabel");
+            outOfRangeLabel = labelTransform.gameObject.AddComponent<TextMeshPro>();
+            if (labelTransform != null && outOfRangeLabel != null)
+            {
+                labelRenderer = outOfRangeLabel.GetComponent<Renderer>();
+                outOfRangeLabel.text = "OUT OF RANGE";
+                outOfRangeLabel.alignment = TextAlignmentOptions.Center;
+                outOfRangeLabel.fontSize = 1.8f;
+                outOfRangeLabel.fontStyle = FontStyles.Bold;
+                outOfRangeLabel.color = warningColor;
+                outOfRangeLabel.enableWordWrapping = false;
+                labelTransform.localPosition = Vector3.zero;
+                labelTransform.localScale = Vector3.one * 0.035f;
+            }
+        }
         warningBracketRoot.gameObject.SetActive(false);
+    }
+
+    public static bool SupportsRuntimeTextLabel(GraphicsDeviceType graphicsDeviceType)
+    {
+        return graphicsDeviceType != GraphicsDeviceType.Null;
     }
 
     private Transform CreateRing(string objectName, float radius, float width)
@@ -371,7 +383,10 @@ public sealed class BottleOutOfRangeEffectController : MonoBehaviour
             propertyBlock.SetColor(BaseColorId, color);
             renderer.SetPropertyBlock(propertyBlock);
         }
-        outOfRangeLabel.alpha = isLocallySelected && IsOutOfRange ? color.a : 0f;
+        if (outOfRangeLabel != null)
+        {
+            outOfRangeLabel.alpha = isLocallySelected && IsOutOfRange ? color.a : 0f;
+        }
     }
 
     private string NetworkIdText()

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 #if FUSION_WEAVER && FUSION2
@@ -34,9 +35,41 @@ public static class RosTopicProvider
     private static string lastDuplicateKey;
     private static bool duplicateInUse;
     private static string duplicateReason;
-    private static string lastLoggedStateKey;
-    private static string lastRejectedReason;
+    private static readonly Dictionary<RosInputTopicKey,string> loggedStates = new Dictionary<RosInputTopicKey,string>();
+    private static readonly Dictionary<RosInputTopicKey,string> rejectedStates = new Dictionary<RosInputTopicKey,string>();
     private static PhotonSharedMRLoginPanel cachedLoginPanel;
+    private static bool sharedModeSelected;
+    public static int RoutingRevision { get; private set; }
+    public static bool SharedModeSelected => IsSharedModeExpected();
+    public static event Action<string> RoutingInvalidated;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetRuntime()
+    {
+        sharedModeSelected = false;
+        RoutingRevision = 0;
+        RoutingInvalidated = null;
+        nextDuplicateScanTime = 0f;
+        lastDuplicateKey = string.Empty;
+        loggedStates.Clear(); rejectedStates.Clear();
+        duplicateInUse = false;
+        duplicateReason = string.Empty;
+        cachedLoginPanel = null;
+    }
+
+    public static void SelectSharedMode()
+    {
+        if (sharedModeSelected) return;
+        sharedModeSelected = true;
+        ReleaseLocalState("Shared selected");
+    }
+
+    /// <summary>Call after explicitly selecting Solo, with the Photon runner stopped.</summary>
+    public static void SelectSoloMode()
+    {
+        sharedModeSelected = false;
+        ReleaseLocalState("Solo selected");
+    }
 
     public static bool TryResolveTopic(RosInputTopicKey key, string legacyTopic, out string topic, out string reason)
     {
@@ -48,13 +81,10 @@ public static class RosTopicProvider
             return true;
         }
 
-        if (!TryGetLocalRosUserId(out string rosUserId, out reason))
-        {
-            LogRejectedOnce(key, reason);
-            return false;
-        }
+        // Never return a legacy topic from a failed Shared resolution.
+        topic = string.Empty;
 
-        if (!IsSharedRosterReady(out reason))
+        if (!TryGetLocalRosUserId(out string rosUserId, out reason))
         {
             LogRejectedOnce(key, reason);
             return false;
@@ -67,7 +97,7 @@ public static class RosTopicProvider
             return false;
         }
 
-        if (IsControlInputTopic(key) && !LocalAvatarCanControl(out reason))
+        if (!ValidateLocalAuthorization(key, out reason))
         {
             LogRejectedOnce(key, reason);
             return false;
@@ -92,12 +122,6 @@ public static class RosTopicProvider
             return false;
         }
 
-        if (!IsSharedRosterReady(out reason))
-        {
-            LogRejectedOnce(key, reason);
-            return false;
-        }
-
         if (IsDuplicateLocalParticipant(out reason))
         {
             LogRejectedOnce(key, reason);
@@ -105,7 +129,7 @@ public static class RosTopicProvider
             return false;
         }
 
-        if (IsControlInputTopic(key) && !LocalAvatarCanControl(out reason))
+        if (!ValidateLocalAuthorization(key, out reason))
         {
             LogRejectedOnce(key, reason);
             return false;
@@ -196,57 +220,42 @@ public static class RosTopicProvider
         duplicateInUse = false;
         duplicateReason = string.Empty;
         lastDuplicateKey = string.Empty;
-        lastLoggedStateKey = string.Empty;
-        lastRejectedReason = string.Empty;
+        loggedStates.Clear(); rejectedStates.Clear();
+        nextDuplicateScanTime = 0f;
+        RoutingRevision++;
+        RoutingInvalidated?.Invoke(source);
         Debug.Log("[RosTopicProvider] Released shared ROS input state. source=" + source);
     }
 
     private static bool IsSharedModeExpected()
     {
+        if (sharedModeSelected) return true;
         PhotonFusionSharedRoomBootstrap bootstrap = UnityEngine.Object.FindObjectOfType<PhotonFusionSharedRoomBootstrap>(true);
         if (bootstrap != null)
         {
-            return true;
+            return bootstrap.SharedModeSelected || bootstrap.autoJoinOnStart;
         }
 
-        return UnityEngine.Object.FindObjectOfType<PhotonSharedMRLoginPanel>(true) != null;
+        return false;
     }
 
-    private static bool IsSharedRosterReady(out string reason)
+    private static bool ValidateLocalAuthorization(RosInputTopicKey key, out string reason)
     {
-        reason = string.Empty;
+        NetworkUserAvatar local = NetworkUserAvatar.Local;
+        bool running = false;
+        bool authority = false;
 #if FUSION_WEAVER && FUSION2
-        NetworkUserAvatar localAvatar = NetworkUserAvatar.Local;
-        if (localAvatar == null || localAvatar.Object == null || localAvatar.Runner == null || !localAvatar.Runner.IsRunning)
-        {
-            reason = "Shared ROS input is waiting for the Photon runner and local avatar.";
-            return false;
-        }
-
-        NetworkUserAvatar[] avatars = UnityEngine.Object.FindObjectsOfType<NetworkUserAvatar>(true);
-        foreach (PlayerRef player in localAvatar.Runner.ActivePlayers)
-        {
-            NetworkUserAvatar avatar = FindAvatarForPlayer(avatars, player);
-            if (avatar == null)
-            {
-                reason = "Shared ROS input is waiting for every active Photon player avatar.";
-                return false;
-            }
-
-            if (!avatar.IsNetworkStateReady)
-            {
-                reason = "Shared ROS input is waiting for every Photon avatar metadata record.";
-                return false;
-            }
-
-            if (avatar.ParticipantId == SharedMRParticipantId.Unassigned)
-            {
-                reason = "Shared ROS input rejected because an active Photon participant is unassigned.";
-                return false;
-            }
-        }
+        running = local != null && local.Object != null && local.Object.IsValid
+            && local.Runner != null && local.Runner.IsRunning;
+        authority = running && local.IsLocalUser;
+#else
+        running = authority = local != null;
 #endif
-        return true;
+        var context = new RosInputAuthorization(local != null, local != null && local.IsNetworkStateReady,
+            running, authority, local != null ? local.ParticipantId : SharedMRParticipantId.Unassigned,
+            local != null ? local.RobotTarget : SharedMRRobotTarget.Observer,
+            local != null ? local.CurrentRole : SharedUserRole.Supervisor, false);
+        return context.CanPublish(IsControlInputTopic(key), out reason);
     }
 
     private static bool IsDuplicateLocalParticipant(out string reason)
@@ -281,10 +290,14 @@ public static class RosTopicProvider
         for (int i = 0; i < avatars.Length; i++)
         {
             NetworkUserAvatar avatar = avatars[i];
-            if (avatar == null || avatar == localAvatar || avatar.IsLocalUser || !avatar.IsNetworkStateReady)
+            if (avatar == null || avatar == localAvatar || !avatar.IsNetworkStateReady)
             {
                 continue;
             }
+#if FUSION_WEAVER && FUSION2
+            if (avatar.Object == null || !avatar.Object.IsValid || avatar.Runner != localAvatar.Runner) continue;
+#endif
+            if (avatar.IsLocalUser) continue;
 
             if (avatar.ParticipantId != localParticipantId)
             {
@@ -292,10 +305,18 @@ public static class RosTopicProvider
             }
 
             int otherOwnerOrder = GetPlayerOrder(avatar);
-            if (localOwnerOrder >= 0 && otherOwnerOrder >= 0 && localOwnerOrder < otherOwnerOrder)
+            bool sameRunner = true, active = true;
+#if FUSION_WEAVER && FUSION2
+            sameRunner = avatar.Runner == localAvatar.Runner && avatar.Object != null && avatar.Object.IsValid;
+            active = false;
+            if (sameRunner && localAvatar.Runner != null && localAvatar.Runner.IsRunning)
             {
-                continue;
+                foreach (PlayerRef player in localAvatar.Runner.ActivePlayers)
+                    if (player.PlayerId == otherOwnerOrder) { active = true; break; }
             }
+#endif
+            if (!RosInputAuthorization.RejectDuplicate(localParticipantId, localOwnerOrder,
+                avatar.ParticipantId, otherOwnerOrder, avatar.IsNetworkStateReady, sameRunner, active)) continue;
 
             duplicateInUse = true;
             duplicateReason = "Shared ROS input rejected because "
@@ -406,7 +427,7 @@ public static class RosTopicProvider
     private static int GetPlayerOrder(NetworkUserAvatar avatar)
     {
 #if FUSION_WEAVER && FUSION2
-        if (avatar != null && avatar.Object != null)
+        if (avatar != null && avatar.Object != null && avatar.Object.IsValid)
         {
             return avatar.Object.InputAuthority.PlayerId;
         }
@@ -423,12 +444,13 @@ public static class RosTopicProvider
     private static void LogStateOnce(string rosUserId, RosInputTopicKey key, string topic)
     {
         string stateKey = rosUserId + "|" + key + "|" + topic;
-        if (stateKey == lastLoggedStateKey)
+        if (loggedStates.TryGetValue(key,out string previous) && stateKey == previous)
         {
             return;
         }
 
-        lastLoggedStateKey = stateKey;
+        loggedStates[key] = stateKey;
+        rejectedStates.Remove(key);
         NetworkUserAvatar localAvatar = NetworkUserAvatar.Local;
         Debug.Log("[RosTopicProvider] Shared ROS input resolved."
             + " selectedUser=" + (localAvatar != null ? localAvatar.DisplayPlayerLabel : "None")
@@ -441,12 +463,12 @@ public static class RosTopicProvider
     private static void LogRejectedOnce(RosInputTopicKey key, string reason)
     {
         string rejectKey = key + "|" + reason;
-        if (rejectKey == lastRejectedReason)
+        if (rejectedStates.TryGetValue(key,out string previous) && rejectKey == previous)
         {
             return;
         }
 
-        lastRejectedReason = rejectKey;
+        rejectedStates[key] = rejectKey;
         Debug.LogWarning("[RosTopicProvider] Publish rejected."
             + " mode=Shared"
             + " key=" + key

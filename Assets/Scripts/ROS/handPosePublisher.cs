@@ -105,6 +105,11 @@ public class handPosePublisher : MonoBehaviour
     private Transform cachedHmdTransform;
     private Coroutine palmPoseWorldDiagCoroutine;
     private Coroutine publishStartDelayCoroutine;
+    private readonly LocalRosInputPublisher primaryInputPublisher = new LocalRosInputPublisher(RosInputTopicKey.PalmPose);
+    private readonly LocalRosInputPublisher hmdInputPublisher = new LocalRosInputPublisher(RosInputTopicKey.PalmPoseHmdRelative);
+    private readonly LocalRosInputPublisher worldInputPublisher = new LocalRosInputPublisher(RosInputTopicKey.PalmPoseWorld);
+    public long PublishCalls { get; private set; }
+    public bool ObservedLeftPalmTracked { get; private set; }
     private GameObject publishStartGuideSphere;
     private GameObject publishStartCountdown;
     private TMP_Text publishStartCountdownText;
@@ -153,152 +158,34 @@ public class handPosePublisher : MonoBehaviour
     }
 
     private bool TryResolvePublisherTopic(
-    RosInputTopicKey topicKey,
-    string fallbackTopic,
-    out string resolvedTopic,
-    out string reason)
-{
-    // SoloモードではPhotonユーザーを必要としない
-    if (!useSharedPhotonRouting)
+        RosInputTopicKey topicKey, string fallbackTopic,
+        out string resolvedTopic, out string reason)
     {
-        resolvedTopic = fallbackTopic;
-        reason = null;
-        return true;
+        // Keep the serialized legacy flag for scene compatibility; mode comes from the session.
+        return RosTopicProvider.TryResolveTopic(topicKey, fallbackTopic, out resolvedTopic, out reason);
     }
-
-    // SharedモードだけRosTopicProviderによるユーザー別ルーティングを使う
-    return RosTopicProvider.TryResolveTopic(
-        topicKey,
-        fallbackTopic,
-        out resolvedTopic,
-        out reason
-    );
-}
 
     private void EnsurePublisher()
-{
-    if (!Application.isPlaying)
     {
-        return;
-    }
-
-    EnsurePalmPoseWorldTopicName();
-
-    ros ??= ROSConnection.GetOrCreateInstance();
-    rosReady = ros != null;
-
-    if (!rosReady)
-    {
-        return;
-    }
-
-    if (enablePalmPoseWorldDiag
-        && registeredPalmPoseWorldDiagTopic != PalmPoseWorldDiagTopic)
-    {
-        ros.RegisterPublisher<RosMessageTypes.Geometry.PoseStampedMsg>(
-            PalmPoseWorldDiagTopic
-        );
-
-        registeredPalmPoseWorldDiagTopic = PalmPoseWorldDiagTopic;
-
-        Debug.Log(
-            "[PalmPoseWorldDiag] publisher registered: "
-            + PalmPoseWorldDiagTopic
-        );
-    }
-
-    if (!TryResolvePublisherTopic(
-            RosInputTopicKey.PalmPose,
-            topicName,
-            out resolvedTopicName,
-            out var primaryResolveReason))
-    {
-        registered = false;
-        Debug.LogError(
-            "[handPosePublisher] Failed to resolve PalmPose topic: "
-            + primaryResolveReason
-        );
-    }
-    else
-    {
-        if (registeredTopic != resolvedTopicName)
-        {
-            ros.RegisterPublisher<RosMessageTypes.Geometry.PoseStampedMsg>(
-                resolvedTopicName
-            );
-
-            registeredTopic = resolvedTopicName;
-            Debug.Log(
-                "[handPosePublisher] RegisterPublisher "
-                + resolvedTopicName
-            );
+        if (!Application.isPlaying) return;
+        EnsurePalmPoseWorldTopicName();
+        primaryInputPublisher.Ensure<RosMessageTypes.Geometry.PoseStampedMsg>(topicName);
+        ros=primaryInputPublisher.Ros; rosReady=ros != null;
+        resolvedTopicName=primaryInputPublisher.Topic; registeredTopic=resolvedTopicName;
+        registered=primaryInputPublisher.Registered;
+        hmdInputPublisher.Ensure<RosMessageTypes.Geometry.PoseStampedMsg>(hmdRelativeTopicName);
+        resolvedHmdRelativeTopicName=hmdInputPublisher.Topic;
+        registeredHmdRelativeTopic=resolvedHmdRelativeTopicName; hmdRelativeRegistered=hmdInputPublisher.Registered;
+        worldInputPublisher.Ensure<RosMessageTypes.Geometry.PoseStampedMsg>(PalmPoseWorldTopic);
+        resolvedWorldTopicName=worldInputPublisher.Topic;
+        registeredWorldTopic=resolvedWorldTopicName; worldRegistered=worldInputPublisher.Registered;
+        if (rosReady && enablePalmPoseWorldDiag) {
+            var state=ros.GetTopic(PalmPoseWorldDiagTopic);
+            if (state == null || !state.IsPublisher)
+                ros.RegisterPublisher<RosMessageTypes.Geometry.PoseStampedMsg>(PalmPoseWorldDiagTopic);
+            registeredPalmPoseWorldDiagTopic=PalmPoseWorldDiagTopic;
         }
-
-        registered = true;
     }
-
-    if (!TryResolvePublisherTopic(
-            RosInputTopicKey.PalmPoseHmdRelative,
-            hmdRelativeTopicName,
-            out resolvedHmdRelativeTopicName,
-            out var hmdResolveReason))
-    {
-        hmdRelativeRegistered = false;
-        Debug.LogError(
-            "[handPosePublisher] Failed to resolve PalmPoseHmdRelative topic: "
-            + hmdResolveReason
-        );
-    }
-    else
-    {
-        if (registeredHmdRelativeTopic != resolvedHmdRelativeTopicName)
-        {
-            ros.RegisterPublisher<RosMessageTypes.Geometry.PoseStampedMsg>(
-                resolvedHmdRelativeTopicName
-            );
-
-            registeredHmdRelativeTopic = resolvedHmdRelativeTopicName;
-
-            Debug.Log(
-                "[handPosePublisher] RegisterPublisher "
-                + resolvedHmdRelativeTopicName
-            );
-        }
-
-        hmdRelativeRegistered = true;
-    }
-
-    if (!TryResolvePublisherTopic(
-            RosInputTopicKey.PalmPoseWorld,
-            PalmPoseWorldTopic,
-            out resolvedWorldTopicName,
-            out var worldResolveReason))
-    {
-        worldRegistered = false;
-        Debug.LogError(
-            "[handPosePublisher] Failed to resolve PalmPoseWorld topic: "
-            + worldResolveReason
-        );
-    }
-    else
-    {
-        if (registeredWorldTopic != resolvedWorldTopicName)
-        {
-            ros.RegisterPublisher<RosMessageTypes.Geometry.PoseStampedMsg>(
-                resolvedWorldTopicName
-            );
-
-            registeredWorldTopic = resolvedWorldTopicName;
-
-            Debug.Log(
-                "[PalmPoseWorld] publisher registered: "
-                + resolvedWorldTopicName
-            );
-        }
-
-        worldRegistered = true;
-    }
-}
 
     public void BeginLeftPalmPosePublishWithDelay()
     {
@@ -451,6 +338,8 @@ public class handPosePublisher : MonoBehaviour
             return;
         }
 
+        var observedAggregator=XRSubsystemHelpers.HandsAggregator;
+        ObservedLeftPalmTracked=observedAggregator != null && observedAggregator.TryGetJoint(TrackedHandJoint.Palm,XRNode.LeftHand,out _);
         float interval = 1f / Mathf.Max(1f, controlPublishRateHz);
         nextPublishTime = Time.time + interval;
         PublishHandPose();
@@ -706,15 +595,18 @@ public class handPosePublisher : MonoBehaviour
 
     private void PublishHandPose()
     {
+        PublishCalls++;
         publishHandPoseCalled = true;
         LogPalmPoseWorldPublishHandPoseHeartbeat();
         EnsurePublisher();
-        if (string.IsNullOrWhiteSpace(resolvedTopicName)
-            || !CanPublishLeftPalmPose(resolvedTopicName)
-            || !RosTopicProvider.CanPublish(RosInputTopicKey.PalmPose, out _))
-        {
+        bool inputReady=primaryInputPublisher.Ready(false,out string inputReason);
+        if (!CanPublishLeftPalmPose(resolvedTopicName) || !inputReady) {
+            string reason=!publishEnabled ? "PalmPose publishing is disabled."
+                : IsPublishStartPending ? "PalmPose start countdown is pending." : inputReason;
+            ShareInputMetrics.State(RosInputTopicKey.PalmPose,"WAITING",ObservedLeftPalmTracked,reason);
             return;
         }
+        ShareInputMetrics.State(RosInputTopicKey.PalmPose,"READY",ObservedLeftPalmTracked,string.Empty);
 
         RosTime stamp = GetRosTime();
         PublishWorldPose(stamp);
@@ -741,7 +633,8 @@ public class handPosePublisher : MonoBehaviour
         SetGeometryPoint(pose, message.pose.position);
         SetGeometryQuaternion(rotation, message.pose.orientation);
 
-        ros.Publish(resolvedTopicName, message);
+        if (!primaryInputPublisher.TryPublish(message)) return;
+        ShareInputMetrics.State(RosInputTopicKey.PalmPose, "PUBLISHING", ObservedLeftPalmTracked, string.Empty);
         PublishHmdRelativePose(stamp);
         publishCount++;
         lastPalmPosition = pose;

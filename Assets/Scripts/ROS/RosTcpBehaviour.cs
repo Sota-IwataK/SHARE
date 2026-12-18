@@ -98,6 +98,7 @@ public abstract class RosTcpSubscriber<T> : MonoBehaviour where T : Message
 
     private ROSConnection ros;
     private string subscribedTopic;
+    private bool missingMessageNameLogged;
 
     protected virtual void Start()
     {
@@ -118,6 +119,18 @@ public abstract class RosTcpSubscriber<T> : MonoBehaviour where T : Message
 
         Ros2MessageRegistryCompatibility.EnsureRegistered();
         string rosMessageName = MessageRegistry.GetRosMessageName<T>();
+        if (string.IsNullOrWhiteSpace(rosMessageName))
+        {
+            if (!missingMessageNameLogged)
+            {
+                missingMessageNameLogged = true;
+                Debug.LogError("[RosTcpSubscriber] Subscription disabled for " + Topic
+                    + ": no ROS message name is registered for " + typeof(T).FullName);
+            }
+            return;
+        }
+
+        missingMessageNameLogged = false;
         ros.SubscribeByMessageName(Topic, rosMessageName, message =>
         {
             if (message is T typedMessage)
@@ -128,7 +141,7 @@ public abstract class RosTcpSubscriber<T> : MonoBehaviour where T : Message
 
             Debug.LogError(
                 "[RosTcpSubscriber] Topic " + Topic + " expected " + typeof(T).Name +
-                " but received " + message.GetType().Name);
+                " but received " + (message != null ? message.GetType().Name : "null"));
         });
         subscribedTopic = Topic;
     }

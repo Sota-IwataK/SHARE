@@ -68,6 +68,9 @@ public sealed class ManualHandoverRuntimeProbe : MonoBehaviour
     public const string RunTokenArgument = "-manualHandoverRunToken";
     public const string InitialCommandArgument = "-manualHandoverInitialCommand";
     public const string AutoJoinArgument = "-manualHandoverAutoJoin";
+    public const string ParticipantArgument = "-manualHandoverParticipant";
+    public const string RoomArgument = "-manualHandoverRoom";
+    public const string CommandFileArgument = "-manualHandoverCommandFile";
     public const string CommandFileName = "p103a_manual_handover.command";
     public const ulong CreatedSequence = 100UL;
 
@@ -85,6 +88,8 @@ public sealed class ManualHandoverRuntimeProbe : MonoBehaviour
     private bool initialCommandConsumed;
     private bool autoJoinRequested;
     private bool autoJoinStarted;
+    private SharedMRParticipantId autoJoinParticipant;
+    private string autoJoinRoomName;
     private bool baselineCaptured;
     private SharedControlState baseline;
     private string lastSnapshotFingerprint;
@@ -113,7 +118,13 @@ public sealed class ManualHandoverRuntimeProbe : MonoBehaviour
             GetArgValue(args, RunTokenArgument, BuildDefaultRunToken()));
         probe.pendingInitialCommand = GetArgValue(args, InitialCommandArgument, null);
         probe.autoJoinRequested = HasArgument(args, AutoJoinArgument);
-        probe.commandFilePath = Path.Combine(Application.persistentDataPath, CommandFileName);
+        TryParseParticipant(
+            GetArgValue(args, ParticipantArgument, null), out probe.autoJoinParticipant);
+        probe.autoJoinRoomName = GetArgValue(args, RoomArgument, null);
+        probe.commandFilePath = GetArgValue(
+            args,
+            CommandFileArgument,
+            Path.Combine(Application.persistentDataPath, CommandFileName));
         probe.DeleteStaleCommandFile();
 
         Debug.Log("[ManualHandoverProbe] event=START"
@@ -122,7 +133,9 @@ public sealed class ManualHandoverRuntimeProbe : MonoBehaviour
             + " commandFile=" + probe.commandFilePath
             + " runToken=" + probe.defaultRunToken
             + " initialCommand=" + (probe.pendingInitialCommand ?? "none")
-            + " autoJoin=" + probe.autoJoinRequested);
+            + " autoJoin=" + probe.autoJoinRequested
+            + " participant=" + probe.autoJoinParticipant
+            + " room=" + (probe.autoJoinRoomName ?? "default"));
 #endif
     }
 
@@ -205,8 +218,38 @@ public sealed class ManualHandoverRuntimeProbe : MonoBehaviour
         autoJoinStarted = true;
         if (!bootstrap.IsRunning)
         {
-            _ = bootstrap.StartSharedRoom();
+            PhotonSharedMRSessionSettings settings = bootstrap.defaultSessionSettings != null
+                ? bootstrap.defaultSessionSettings.Clone()
+                : PhotonSharedMRSessionSettings.CreateDefault();
+            if (autoJoinParticipant != SharedMRParticipantId.Unassigned)
+            {
+                settings.participantId = autoJoinParticipant;
+                settings.userName = probeLabel;
+            }
+            if (!string.IsNullOrWhiteSpace(autoJoinRoomName))
+            {
+                settings.roomName = autoJoinRoomName;
+            }
+            settings.Sanitize();
+            _ = bootstrap.StartSharedRoom(settings);
         }
+    }
+
+    public static bool TryParseParticipant(
+        string value,
+        out SharedMRParticipantId participant)
+    {
+        participant = SharedMRParticipantId.Unassigned;
+        if (!Enum.TryParse(value, true, out SharedMRParticipantId parsed)
+            || (parsed != SharedMRParticipantId.User1
+                && parsed != SharedMRParticipantId.User2
+                && parsed != SharedMRParticipantId.User3))
+        {
+            return false;
+        }
+
+        participant = parsed;
+        return true;
     }
 
     public static bool TryParseCommand(
@@ -852,6 +895,7 @@ public sealed class ManualHandoverRuntimeProbe : MonoBehaviour
         lastDiagnosticFingerprint = diagnosticFingerprint;
         Debug.Log("[ManualHandoverProbe] event=AUTHORITY_DIAGNOSTIC"
             + " label=" + probeLabel
+            + RuntimeContextFields(network)
             + " type=" + diagnostic.EventType
             + " coordinationSession=" + diagnostic.CoordinationSessionId
             + " sourceParticipant=" + diagnostic.SourceParticipantId
@@ -935,6 +979,7 @@ public sealed class ManualHandoverRuntimeProbe : MonoBehaviour
 
         Debug.Log("[ManualHandoverProbe] event=STATE"
             + " label=" + probeLabel
+            + RuntimeContextFields(network)
             + " reason=" + reason
             + " localParticipant=" + local
             + " playerRef=" + playerRef
@@ -958,12 +1003,26 @@ public sealed class ManualHandoverRuntimeProbe : MonoBehaviour
             : SharedMRParticipantId.Unassigned;
         Debug.Log("[ManualHandoverProbe] event=COMMAND"
             + " label=" + probeLabel
+            + RuntimeContextFields(ManualHandoverSessionNetwork.Instance)
             + " source=" + source
             + " command=" + command
             + " localParticipant=" + local
             + " submitted=" + submitted
             + " reason=" + reason
             + " expectedAuthorityResult=" + expected);
+    }
+
+    private static string RuntimeContextFields(ManualHandoverSessionNetwork network)
+    {
+        string fusionTick = "Unavailable";
+#if FUSION_WEAVER && FUSION2
+        if (network != null && network.Runner != null)
+        {
+            fusionTick = network.Runner.Tick.Raw.ToString();
+        }
+#endif
+        return " utcTimestamp=" + UtcMilliseconds()
+            + " fusionTick=" + fusionTick;
     }
 
     private bool ControlMatchesBaseline(SharedControlState current)

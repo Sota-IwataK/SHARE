@@ -169,7 +169,7 @@ public sealed class SharedTeamStateNetwork :
             if (item == null || !item.IsPhotonSharedNetworkBottle) continue;
             destination.Add(new ObjectState
             {
-                object_id = item.SharedDetectedBottleTrackId >= 0 ? item.SharedDetectedBottleTrackId : item.GetInstanceID(),
+                object_id = item.SharedDetectedBottleTrackId >= 0 ? item.SharedDetectedBottleTrackId : UnityObjectIdentity.LocalId(item),
                 pose = new SharedPose(item.transform.position, item.transform.rotation),
                 valid = item.gameObject.activeInHierarchy,
                 source_timestamp_type = item.SharedSourceTimestampType,

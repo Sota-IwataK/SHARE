@@ -18,6 +18,7 @@ public class RoverControlStatusHUD : MonoBehaviour
 
     [SerializeField] private RightHandMecanumControl roverController;
     [SerializeField] private TextMeshProUGUI statusText;
+    [SerializeField] private bool showDirectionHud;
     [SerializeField] private float refreshRateHz = 10f;
     [SerializeField] private float hudDirectionThreshold = 0.01f;
     [SerializeField] private bool enableDirectionLog;
@@ -36,35 +37,6 @@ public class RoverControlStatusHUD : MonoBehaviour
     private string lastHudDirectionLabel;
     private string hiddenTextNames = string.Empty;
     private bool startupLogged;
-
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    private static void CreateRuntimeHud()
-    {
-        var existingHuds = FindObjectsByType<RoverControlStatusHUD>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
-        if (existingHuds.Length > 0)
-        {
-            existingHuds[0].gameObject.SetActive(true);
-            for (int i = 1; i < existingHuds.Length; i++)
-            {
-                if (existingHuds[i] != null)
-                {
-                    Destroy(existingHuds[i].gameObject);
-                }
-            }
-
-            return;
-        }
-
-        if (instance != null)
-        {
-            return;
-        }
-
-        var hudObject = new GameObject("RoverControlStatusHUD");
-        hudObject.AddComponent<RoverControlStatusHUD>();
-    }
 
     private void Awake()
     {
@@ -321,22 +293,25 @@ public class RoverControlStatusHUD : MonoBehaviour
     private void UpdateRoverDirectionHud(string label)
     {
         label = SanitizeDirectionLabel(label);
-        if (statusText == null || label == lastHudDirectionLabel)
+        if (statusText == null)
         {
             return;
         }
 
-        statusText.text = label;
-        lastHudDirectionLabel = label;
+        if (label != lastHudDirectionLabel)
+        {
+            statusText.text = label;
+            lastHudDirectionLabel = label;
+        }
 
         if (notificationCanvas != null)
         {
-            notificationCanvas.enabled = true;
+            notificationCanvas.enabled = showDirectionHud;
         }
 
         if (notificationPanel != null)
         {
-            notificationPanel.SetActive(true);
+            notificationPanel.SetActive(showDirectionHud);
         }
     }
 

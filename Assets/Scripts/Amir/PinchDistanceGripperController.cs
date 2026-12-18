@@ -3,6 +3,9 @@ using Unity.Robotics.ROSTCPConnector;
 using Unity.Robotics.ROSTCPConnector.MessageGeneration;
 using UnityEngine;
 using UnityEngine.Serialization;
+using MixedReality.Toolkit;
+using MixedReality.Toolkit.Input;
+using UnityEngine.XR;
 using RosString = RosMessageTypes.Std.StringMsg;
 
 [DisallowMultipleComponent]
@@ -37,6 +40,7 @@ public class PinchDistanceGripperController : MonoBehaviour
 
     [Header("Control")]
     [SerializeField] private bool enableControl = true;
+    [SerializeField] private bool requireTrackedHand = true;
     [SerializeField, Min(0f)] private float openThreshold = 0.055f;
     [SerializeField, Min(0f)] private float closeThreshold = 0.030f;
     [SerializeField, Min(0f)] private float publishCooldownSec = 0.3f;
@@ -48,7 +52,7 @@ public class PinchDistanceGripperController : MonoBehaviour
     public bool EnableControl
     {
         get => enableControl;
-        set => enableControl = value;
+        set { if (enableControl != value) currentState=GripperState.Unknown; enableControl=value; }
     }
 
     public float LastDistance { get; private set; }
@@ -97,6 +101,10 @@ public class PinchDistanceGripperController : MonoBehaviour
     private bool loggedMissingTransforms;
     private bool loggedInvalidTopic;
     private bool loggedPublishSkippedBeforeRegistration;
+    private readonly LocalRosInputPublisher inputPublisher = new LocalRosInputPublisher(RosInputTopicKey.GripperCommand);
+    private int observedBindingRevision = -1;
+    private bool wasReady;
+    private bool handTracked;
 
     private void Awake()
     {
@@ -108,6 +116,7 @@ public class PinchDistanceGripperController : MonoBehaviour
 
     private void OnEnable()
     {
+        currentState=GripperState.Unknown; wasReady=false;
         loggedMissingTransforms = false;
         loggedInvalidTopic = false;
 
@@ -124,6 +133,15 @@ public class PinchDistanceGripperController : MonoBehaviour
 
     private void Update()
     {
+        EnsurePublisher();
+        bool ready=inputPublisher.Ready(false,out string reason);
+        if (observedBindingRevision != inputPublisher.BindingRevision || (ready && !wasReady)) {
+            currentState=GripperState.Unknown;
+            observedBindingRevision=inputPublisher.BindingRevision;
+        }
+        wasReady=ready;
+        ShareInputMetrics.State(RosInputTopicKey.GripperCommand,currentState.ToString(),handTracked,
+            enableControl ? reason : "Gripper control is disabled.");
         if (!enableControl)
         {
             return;
@@ -136,6 +154,8 @@ public class PinchDistanceGripperController : MonoBehaviour
         }
 
         LogDebugStatus(hasDistance, distance);
+        ShareInputMetrics.State(RosInputTopicKey.GripperCommand,currentState.ToString(),handTracked,reason);
+        if (requireTrackedHand && !handTracked) return;
 
         if (useExternalPinchState && TryGetExternalPinchState(out bool externalPinching))
         {
@@ -198,6 +218,15 @@ public class PinchDistanceGripperController : MonoBehaviour
     private bool TryGetPinchDistance(out float distance)
     {
         distance = 0f;
+        handTracked=false;
+        if (requireTrackedHand) {
+            var aggregator=XRSubsystemHelpers.HandsAggregator;
+            XRNode hand=useRightHand ? XRNode.RightHand : XRNode.LeftHand;
+            if (aggregator == null
+                || !aggregator.TryGetJoint(TrackedHandJoint.ThumbTip,hand,out _)
+                || !aggregator.TryGetJoint(TrackedHandJoint.IndexTip,hand,out _)) return false;
+        }
+        handTracked=true;
         ResolveExternalReferenceTransforms();
 
         if (thumbReferenceTransform == null || indexReferenceTransform == null)
@@ -220,53 +249,15 @@ public class PinchDistanceGripperController : MonoBehaviour
 
     private void EnsurePublisher()
     {
-        if (!Application.isPlaying)
-        {
-            return;
+        if (!Application.isPlaying) return;
+        if (string.IsNullOrWhiteSpace(topicName)) {
+            publisherRegistered=false; resolvedTopicName=string.Empty; return;
         }
-
-        if (string.IsNullOrWhiteSpace(topicName))
-        {
-            if (!loggedInvalidTopic)
-            {
-                loggedInvalidTopic = true;
-                // Debug.LogWarning("[PinchDistanceGripperController] topicName is empty; gripper command will not be published.");
-            }
-
-            return;
-        }
-
-        ros ??= ROSConnection.GetOrCreateInstance();
-        if (ros == null)
-        {
-            return;
-        }
-
-        if (!RosTopicProvider.TryResolveTopic(
-                RosInputTopicKey.GripperCommand,
-                topicName,
-                out resolvedTopicName,
-                out _))
-        {
-            publisherRegistered = false;
-            return;
-        }
-
-        if (registeredTopic == resolvedTopicName && publisherRegistered)
-        {
-            return;
-        }
-
-        Ros2MessageRegistryCompatibility.EnsureRegistered();
-        ros.RegisterPublisher<RosString>(resolvedTopicName, queueSize, false);
-        registeredTopic = resolvedTopicName;
-        publisherRegistered = true;
-        publisherReadyRealtime = Time.realtimeSinceStartup + PublisherRegistrationSettleSeconds;
-        loggedPublishSkippedBeforeRegistration = false;
-        // Debug.Log(
-        //     "[PinchDistanceGripperController] RegisterPublisher " + topicName +
-        //     " messageType=" + MessageRegistry.GetRosMessageName<RosString>() +
-        //     " readyAfter=" + PublisherRegistrationSettleSeconds.ToString("F2") + "s");
+        inputPublisher.Ensure<RosString>(topicName,queueSize);
+        ros=inputPublisher.Ros;
+        resolvedTopicName=inputPublisher.Topic;
+        registeredTopic=resolvedTopicName;
+        publisherRegistered=inputPublisher.Registered;
     }
 
     private bool TryPublishState(GripperState nextState, string command, float distance)
@@ -277,18 +268,13 @@ public class PinchDistanceGripperController : MonoBehaviour
         }
 
         EnsurePublisher();
-        if (ros == null || string.IsNullOrWhiteSpace(resolvedTopicName) || !CanPublish())
-        {
-            return false;
-        }
-
         GripperState previousState = currentState;
         var message = new RosString
         {
             data = command
         };
 
-        ros.Publish(resolvedTopicName, message);
+        if (!inputPublisher.TryPublish(message)) return false;
         currentState = nextState;
         nextPublishAllowedTime = Time.time + publishCooldownSec;
 
@@ -308,35 +294,7 @@ public class PinchDistanceGripperController : MonoBehaviour
 
     private bool CanPublish()
     {
-        if (!publisherRegistered)
-        {
-            LogPublishSkippedBeforeRegistration("publisher is not registered");
-            return false;
-        }
-
-        if (!RosTopicProvider.CanPublish(RosInputTopicKey.GripperCommand, out string rosUserReason)
-            || string.IsNullOrWhiteSpace(resolvedTopicName))
-        {
-            LogPublishSkippedBeforeRegistration(string.IsNullOrWhiteSpace(rosUserReason)
-                ? "ROS user session is not ready"
-                : rosUserReason);
-            return false;
-        }
-
-        if (ros != null && ros.HasConnectionError)
-        {
-            LogPublishSkippedBeforeRegistration("ROS connection is not ready");
-            return false;
-        }
-
-        if (Time.realtimeSinceStartup < publisherReadyRealtime)
-        {
-            LogPublishSkippedBeforeRegistration("waiting for ROS-TCP publisher registration to settle");
-            return false;
-        }
-
-        loggedPublishSkippedBeforeRegistration = false;
-        return true;
+        return inputPublisher.Ready(false,out _);
     }
 
     private void LogPublishSkippedBeforeRegistration(string reason)

@@ -56,6 +56,9 @@ public class PhotonFusionSharedRoomBootstrap : MonoBehaviour
 
 #if FUSION_WEAVER && FUSION2
     private NetworkRunner runner;
+    private Task sharedStartTask = Task.CompletedTask;
+    private Task runnerShutdownTask = Task.CompletedTask;
+    private int runnerSessionNumber;
     private readonly Dictionary<PlayerRef, NetworkObject> spawnedAvatars = new Dictionary<PlayerRef, NetworkObject>();
     private PhotonSharedMRSessionSettings activeSessionSettings;
     private int nextDisplayPlayerNumber = 1;
@@ -110,9 +113,19 @@ public class PhotonFusionSharedRoomBootstrap : MonoBehaviour
         await StartSharedRoom(defaultSessionSettings);
     }
 
-    public async Task StartSharedRoom(PhotonSharedMRSessionSettings sessionSettings)
+    public Task StartSharedRoom(PhotonSharedMRSessionSettings sessionSettings)
     {
         sharedModeSelected = true;
+        RosTopicProvider.SelectSharedMode();
+        if (!sharedStartTask.IsCompleted) return sharedStartTask;
+        sharedStartTask=StartSharedRoomInternal(sessionSettings);
+        return sharedStartTask;
+    }
+
+    private async Task StartSharedRoomInternal(PhotonSharedMRSessionSettings sessionSettings)
+    {
+        try { await runnerShutdownTask; }
+        catch (Exception ex) { lastJoinStatus="ShutdownPending"; lastError=ex.Message; return; }
         NetworkRunner currentRunner = ResolveCurrentRunner();
         if (currentRunner != null && currentRunner.IsRunning)
         {
@@ -144,11 +157,11 @@ public class PhotonFusionSharedRoomBootstrap : MonoBehaviour
         initialRole = activeSessionSettings.role;
         NetworkUserAvatar.SetPendingLocalSessionSettings(activeSessionSettings);
 
-        runner = GetComponent<NetworkRunner>();
-        if (runner == null)
-        {
-            runner = gameObject.AddComponent<NetworkRunner>();
-        }
+        // A Fusion runner is disposable; its Shutdown destroys its GameObject by default.
+        // Keep the bootstrap and its existing UI references on the original scene object.
+        var runnerObject=new GameObject("SharedRoomRunner_"+(++runnerSessionNumber));
+        runnerObject.transform.SetParent(transform,false);
+        runner=runnerObject.AddComponent<NetworkRunner>();
 
         EnsureSharedRobotTargetPublisher();
         runner.ProvideInput = false;
@@ -188,8 +201,10 @@ public class PhotonFusionSharedRoomBootstrap : MonoBehaviour
         }
         catch (Exception ex)
         {
+            string failure=ex.GetType().Name + ": " + ex.Message;
+            await CleanupFailedRunner();
             lastJoinStatus = "Exception";
-            lastError = ex.GetType().Name + ": " + ex.Message;
+            lastError = failure;
             Debug.LogError("[PhotonFusionSharedRoomBootstrap] Exception while joining room "
                 + roomName + " " + lastError);
             return;
@@ -197,6 +212,7 @@ public class PhotonFusionSharedRoomBootstrap : MonoBehaviour
 
         if (!result.Ok)
         {
+            await CleanupFailedRunner();
             lastJoinStatus = "Failed";
             lastError = "reason=" + result.ShutdownReason + " message=" + result.ErrorMessage;
             CommunicationHealthMonitor.SetConnectionState(
@@ -219,9 +235,26 @@ public class PhotonFusionSharedRoomBootstrap : MonoBehaviour
 
     public void LeaveRoom()
     {
-        sharedModeSelected = false;
+        _ = LeaveRoomAsync();
+    }
+
+    public async Task LeaveRoomAsync()
+    {
+        // Leaving or losing a Shared room does not silently select legacy Solo topics.
+        sharedModeSelected = true;
+        RosTopicProvider.SelectSharedMode();
         RosTopicProvider.ReleaseLocalState("LeaveRoom");
+        // A leave requested during StartGame must not allow the pending join to recreate a runner later.
+        if (!sharedStartTask.IsCompleted) await sharedStartTask;
         RequestRunnerShutdown("LeaveRoom", true);
+        await runnerShutdownTask;
+    }
+
+    public async Task UseSoloMode()
+    {
+        await LeaveRoomAsync();
+        sharedModeSelected=false;
+        RosTopicProvider.SelectSoloMode();
     }
 
     public void SetLocalRole(SharedUserRole role)
@@ -382,6 +415,7 @@ public class PhotonFusionSharedRoomBootstrap : MonoBehaviour
     public void OnSessionListUpdated(NetworkRunner sessionRunner, List<SessionInfo> sessionList) { }
     public void OnShutdown(NetworkRunner shutdownRunner, ShutdownReason shutdownReason)
     {
+        if (runner != null && shutdownRunner != runner) return;
         string joinStatusBeforeShutdown = lastJoinStatus;
         CommunicationHealthMonitor.SetConnectionState(
             CommunicationChannel.Photon, false, shutdownReason.ToString());
@@ -401,19 +435,21 @@ public class PhotonFusionSharedRoomBootstrap : MonoBehaviour
         Debug.Log("[PhotonFusionSharedRoomBootstrap] Shutdown: " + shutdownReason);
         RosTopicProvider.ReleaseLocalState("OnShutdown");
         spawnedAvatars.Clear();
-        runner = null;
+        if (runner == shutdownRunner) runner = null;
+        if (runnerShutdownTask.IsCompleted && shutdownRunner != null)
+            runnerShutdownTask=WaitForRunnerDisposal(shutdownRunner);
         nextDisplayPlayerNumber = 1;
         nextObserverDisplayNumber = 1;
     }
 
     private NetworkRunner ResolveCurrentRunner()
     {
-        if (runner != null && runner.IsRunning)
+        if (runner != null)
         {
             return runner;
         }
 
-        NetworkRunner attachedRunner = GetComponent<NetworkRunner>();
+        NetworkRunner attachedRunner = GetComponentInChildren<NetworkRunner>(true);
         if (attachedRunner != null && attachedRunner.IsRunning)
         {
             if (runner != attachedRunner)
@@ -522,7 +558,36 @@ public class PhotonFusionSharedRoomBootstrap : MonoBehaviour
         lastError = string.Empty;
         Debug.Log("[PhotonFusionSharedRoomBootstrap] Leaving shared room " + DebugRoomName
             + " reason=" + reason);
-        runner.Shutdown();
+        runnerShutdownTask=ShutdownSessionRunner(runner);
+    }
+
+    private async Task ShutdownSessionRunner(NetworkRunner closingRunner)
+    {
+        if (closingRunner == null) return;
+        bool child=closingRunner.gameObject != gameObject;
+        await closingRunner.Shutdown(destroyGameObject:child);
+        if (!child && closingRunner != null) Destroy(closingRunner);
+        await WaitForRunnerDisposal(closingRunner);
+    }
+
+    private async Task CleanupFailedRunner()
+    {
+        NetworkRunner failed=runner;
+        if (failed == null) { await runnerShutdownTask; return; }
+        runnerShutdownTask=ShutdownSessionRunner(failed);
+        try { await runnerShutdownTask; }
+        catch (Exception ex) { Debug.LogWarning("[PhotonFusionSharedRoomBootstrap] Failed runner cleanup: "+ex.Message); }
+        if (runner == failed) runner=null;
+    }
+
+    private static async Task WaitForRunnerDisposal(NetworkRunner closingRunner)
+    {
+        DateTime deadline=DateTime.UtcNow.AddSeconds(5);
+        while (closingRunner != null) {
+            if (DateTime.UtcNow >= deadline)
+                throw new InvalidOperationException("Previous Photon runner has not finished shutdown; retry joining.");
+            await Task.Yield();
+        }
     }
 
     private string BuildFusionRunnerDiagnostics(NetworkRunner sourceRunner, string joinStatus)
@@ -626,6 +691,7 @@ public class PhotonFusionSharedRoomBootstrap : MonoBehaviour
     public System.Threading.Tasks.Task StartSharedRoom(PhotonSharedMRSessionSettings sessionSettings)
     {
         sharedModeSelected = true;
+        RosTopicProvider.SelectSharedMode();
         if (sessionSettings != null)
         {
             roomName = sessionSettings.roomName;
@@ -649,10 +715,15 @@ public class PhotonFusionSharedRoomBootstrap : MonoBehaviour
 
     public void LeaveRoom()
     {
-        sharedModeSelected = false;
+        sharedModeSelected = true;
         RosTopicProvider.ReleaseLocalState("LeaveRoomFusionDisabled");
         lastJoinStatus = "FusionDisabled";
         lastError = "Photon Fusion 2 is not active.";
+    }
+    public System.Threading.Tasks.Task LeaveRoomAsync() { LeaveRoom(); return System.Threading.Tasks.Task.CompletedTask; }
+    public System.Threading.Tasks.Task UseSoloMode() {
+        sharedModeSelected=false; autoJoinOnStart=false; RosTopicProvider.SelectSoloMode();
+        return System.Threading.Tasks.Task.CompletedTask;
     }
 #endif
 

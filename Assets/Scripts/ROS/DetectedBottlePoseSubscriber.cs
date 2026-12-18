@@ -132,6 +132,20 @@ public class DetectedBottlePoseSubscriber : RosTcpSubscriber<PoseStampedMsg>
     public Vector3 LatestBottleUnityPosition => LatestDetectedBottlePose.position;
     public Quaternion LatestBottleUnityRotation => LatestDetectedBottlePose.rotation;
     public float LatestBottlePoseTime => LatestDetectedBottleTimestamp;
+    // Read-only measurement access. Uses the existing conversion and offsets unchanged.
+    public Vector3 MeasurementDisplayOffsetWorld => bottleDisplayOffsetWorld;
+    public bool TryReadMeasurementPose(out Vector3 rawRosPosition,
+        out Vector3 displayedWorldPosition, out string frameId,
+        out long sourceStampNs, out double receivedMonotonicSeconds)
+    {
+        rawRosPosition = latestRosPosition;
+        frameId = latestRosPoseFrameId;
+        sourceStampNs = LatestSourceTimestampType == SharedTimestampSource.RosHeader
+            ? LatestSourceTimestamp : 0L;
+        receivedMonotonicSeconds = latestPoseReceivedTime;
+        displayedWorldPosition = ConvertRosToBottleWorldPosition(rawRosPosition, frameId);
+        return hasLatestPose && sourceStampNs > 0 && IsFinite(rawRosPosition);
+    }
     public float LatestDetectionConfidence { get; private set; }
     public string LatestDetectionSourceFrame { get; private set; } = "none";
     public string LatestDetectionCoordinateMode => OpticalFrameCoordinateMode;
@@ -758,7 +772,7 @@ public class DetectedBottlePoseSubscriber : RosTcpSubscriber<PoseStampedMsg>
             Rigidbody[] rigidbodies = manualBottleInstance.GetComponentsInChildren<Rigidbody>(true);
             for (int i = 0; i < rigidbodies.Length; i++)
             {
-                rigidbodies[i].velocity = Vector3.zero;
+                rigidbodies[i].linearVelocity = Vector3.zero;
                 rigidbodies[i].angularVelocity = Vector3.zero;
             }
         }

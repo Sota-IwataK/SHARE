@@ -12,6 +12,8 @@ GameObject:
   - component: {fileID: 2108607135266503540}
   - component: {fileID: 4192688465987929703}
   - component: {fileID: 8189041167373152981}
+  - component: {fileID: 2712630391854950011}
+  - component: {fileID: 2712630391854950012}
   m_Layer: 0
   m_Name: NetworkUserAvatar
   m_TagString: Untagged
@@ -114,6 +116,36 @@ MonoBehaviour:
     _value: 0
   _RightLittleTipTracked:
     _value: 0
+--- !u!114 &2712630391854950011
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2254691046431767620}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b7a0f18b6f7e428296dcfc96470de6a2, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
+  enableHumanSnapshotProducer: 0
+  configuredWriterId:
+  publishRateHz: 30
+--- !u!114 &2712630391854950012
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2254691046431767620}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2ff73ade00953d149a064562ca049b8d, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
+  configuredWriterId:
+  activeHeartbeatIntervalSeconds: 1
+  logStateChanges: 1
 --- !u!114 &4192688465987929703
 MonoBehaviour:
   m_ObjectHideFlags: 0

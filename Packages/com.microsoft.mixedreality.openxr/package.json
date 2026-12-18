@@ -1,0 +1,44 @@
+{
+  "name": "com.microsoft.mixedreality.openxr",
+  "displayName": "Mixed Reality OpenXR Plugin",
+  "version": "1.11.2",
+  "unity": "2021.3",
+  "unityRelease": "26f1",
+  "msftFeatureCategory": "Platform Support",
+  "description": "Extension to Unity OpenXR Plugin to support a suite of features for HoloLens 2 and Windows Mixed Reality headsets.",
+  "changelogUrl": "https://aka.ms/openxr-unity-release-notes",
+  "documentationUrl": "https://aka.ms/openxr-unity-api-reference",
+  "keywords": [
+    "microsoft",
+    "mixed",
+    "reality",
+    "openxr",
+    "hololens",
+    "xreditorsubsystem"
+  ],
+  "author": "Microsoft",
+  "dependencies": {
+    "com.unity.xr.arfoundation": "4.1.7",
+    "com.unity.xr.management": "4.2.0",
+    "com.unity.xr.openxr": "1.7.0",
+    "com.unity.xr.core-utils": "2.1.0"
+  },
+  "license": "MIT",
+  "files": [
+    "/Editor/**/*",
+    "/Runtime/**/*",
+    "/Documentation~/**/*",
+    "*.meta",
+    "CHANGELOG.md*",
+    "LICENSE.md*",
+    "package.json*",
+    "!**/CMakeLists*",
+    "!**/*.pdb*"
+  ],
+  "repository": {
+    "url": "https://github.com/mixed-reality-microsoft/hololens.developer.experiences.git",
+    "type": "git",
+    "revision": "a8815f4909a023179001633beb08762e83bfb86d"
+  },
+  "_fingerprint": "32e377d393d9a5fca8267745af2176fc1708b593"
+}

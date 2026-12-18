@@ -2,7 +2,11 @@
 
 using System.Collections.Generic;
 using Meta.XR.Samples;
+#if UNITY_6000_5_OR_NEWER
+using Unity.InferenceEngine;
+#else
 using Unity.Sentis;
+#endif
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;

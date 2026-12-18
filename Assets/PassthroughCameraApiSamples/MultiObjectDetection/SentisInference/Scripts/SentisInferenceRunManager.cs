@@ -3,7 +3,11 @@
 using System;
 using System.Collections;
 using Meta.XR.Samples;
+#if UNITY_6000_5_OR_NEWER
+using Unity.InferenceEngine;
+#else
 using Unity.Sentis;
+#endif
 using UnityEngine;
 
 namespace PassthroughCameraSamples.MultiObjectDetection

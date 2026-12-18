@@ -1,0 +1,10 @@
+{
+  "name": "com.unity.robotics.ros-tcp-connector",
+  "version": "0.7.1-preview",
+  "displayName": "ROS TCP Connector",
+  "description": "Bridge components and message generation allowing Unity to communicate with ROS and ROS2 services",
+  "unity": "2020.2",
+  "unityRelease": "0b9",
+  "dependencies": {},
+  "_fingerprint": "56f48c7eb27f20a630f7db33923c6b8b9dcb6b42"
+}

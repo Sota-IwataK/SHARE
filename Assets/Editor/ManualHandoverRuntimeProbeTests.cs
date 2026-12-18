@@ -13,6 +13,27 @@ public sealed class ManualHandoverRuntimeProbeTests
             true, new[] { ManualHandoverRuntimeProbe.EnableArgument }));
     }
 
+    [TestCase("User1", SharedMRParticipantId.User1)]
+    [TestCase("user2", SharedMRParticipantId.User2)]
+    [TestCase("3", SharedMRParticipantId.User3)]
+    public void ParticipantOverrideParsesAssignedParticipants(
+        string raw,
+        SharedMRParticipantId expected)
+    {
+        Assert.IsTrue(ManualHandoverRuntimeProbe.TryParseParticipant(raw, out var actual));
+        Assert.AreEqual(expected, actual);
+    }
+
+    [TestCase(null)]
+    [TestCase("")]
+    [TestCase("Unassigned")]
+    [TestCase("User4")]
+    public void ParticipantOverrideRejectsMissingOrUnassignedValues(string raw)
+    {
+        Assert.IsFalse(ManualHandoverRuntimeProbe.TryParseParticipant(raw, out var actual));
+        Assert.AreEqual(SharedMRParticipantId.Unassigned, actual);
+    }
+
     [TestCase("init-a|trial_01", ManualHandoverProbeCommand.InitializeCaseA, "trial_01")]
     [TestCase("request-duplicate", ManualHandoverProbeCommand.DuplicateRequest, "fallback")]
     [TestCase("ready_wrong_object", ManualHandoverProbeCommand.WrongObjectReady, "fallback")]

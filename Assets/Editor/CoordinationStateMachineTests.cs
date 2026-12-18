@@ -187,6 +187,28 @@ public sealed class CoordinationStateMachineTests
     }
 
     [Test]
+    public void ReleasedCompletionIgnoresDisconnectedParticipant()
+    {
+        Assert.IsTrue(CoordinationStateMachine.TryTransition(
+            TaskPhase.Released, TaskPhase.Independent,
+            Snapshot(participantsConnected: false), out TaskPhase next,
+            out CoordinationTransitionRejectionReason reason));
+        Assert.AreEqual(TaskPhase.Independent, next);
+        Assert.AreEqual(CoordinationTransitionRejectionReason.None, reason);
+    }
+
+    [Test]
+    public void ReleasedCompletionIgnoresStaleInput()
+    {
+        Assert.IsTrue(CoordinationStateMachine.TryTransition(
+            TaskPhase.Released, TaskPhase.Independent,
+            Snapshot(inputsFresh: false), out TaskPhase next,
+            out CoordinationTransitionRejectionReason reason));
+        Assert.AreEqual(TaskPhase.Independent, next);
+        Assert.AreEqual(CoordinationTransitionRejectionReason.None, reason);
+    }
+
+    [Test]
     public void EvaluationDoesNotMutateCurrentOrInputs()
     {
         TaskPhase current = TaskPhase.Ready;

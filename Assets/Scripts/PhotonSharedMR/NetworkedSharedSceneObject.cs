@@ -69,6 +69,7 @@ public class NetworkedSharedSceneObject :
     private bool xrCallbacksRegistered;
     private ObjectManipulator objectManipulator;
     private bool objectManipulatorCallbacksRegistered;
+    private bool interactionEvidenceCallbacksRegistered;
     private bool remoteInteractionEnabledLogged;
     private bool canonicalBindingObserved;
     private CanonicalBottleIdentity lastCanonicalBindingIdentity;
@@ -103,6 +104,21 @@ public class NetworkedSharedSceneObject :
 
     public bool IsPhotonSharedNetworkBottle => isPhotonSharedNetworkBottle;
     public bool IsLocalGrabActive => localDragActive || pendingAuthorityRequest || xrSelectGrabActive;
+
+    // Callback provenance is checked by the local Quest producer, never inferred from grab state.
+    public static event System.Action<NetworkedSharedSceneObject, IXRSelectInteractor>
+        ObjectManipulatorSelectEntered;
+    public static event System.Action<NetworkedSharedSceneObject, IXRSelectInteractor>
+        ObjectManipulatorSelectExited;
+    public static event System.Action<NetworkedSharedSceneObject> ObjectManipulatorSourceInvalidated;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetInteractionEvidenceEvents()
+    {
+        ObjectManipulatorSelectEntered = null;
+        ObjectManipulatorSelectExited = null;
+        ObjectManipulatorSourceInvalidated = null;
+    }
 
 #if FUSION_WEAVER && FUSION2
     private PlayerRef lastObservedStateAuthority;
@@ -1731,18 +1747,56 @@ public class NetworkedSharedSceneObject :
 
     private void OnDisable()
     {
+        ObjectManipulatorSourceInvalidated?.Invoke(this);
 #if UNITY_EDITOR || UNITY_STANDALONE
         ClearPcMouseState();
 #endif
         NotifyVisualNetworkDespawned();
         UnregisterXrGrabCallbacks();
         UnregisterObjectManipulatorCallbacks();
+        UnregisterInteractionEvidenceCallbacks();
     }
 
     private void RegisterGrabCallbacks()
     {
         RegisterXrGrabCallbacks();
         RegisterObjectManipulatorCallbacks();
+        RegisterInteractionEvidenceCallbacks();
+    }
+
+    private void RegisterInteractionEvidenceCallbacks()
+    {
+        if (interactionEvidenceCallbacksRegistered)
+            return;
+        objectManipulator = GetComponent<ObjectManipulator>();
+        if (objectManipulator == null)
+            return;
+        objectManipulator.selectEntered.AddListener(OnInteractionEvidenceEntered);
+        objectManipulator.selectExited.AddListener(OnInteractionEvidenceExited);
+        interactionEvidenceCallbacksRegistered = true;
+    }
+
+    private void UnregisterInteractionEvidenceCallbacks()
+    {
+        if (!interactionEvidenceCallbacksRegistered || objectManipulator == null)
+            return;
+        objectManipulator.selectEntered.RemoveListener(OnInteractionEvidenceEntered);
+        objectManipulator.selectExited.RemoveListener(OnInteractionEvidenceExited);
+        interactionEvidenceCallbacksRegistered = false;
+    }
+
+    private void OnInteractionEvidenceEntered(SelectEnterEventArgs args)
+    {
+        if (objectKind == SharedNetworkObjectKind.Bottle && args != null
+            && ReferenceEquals(args.interactableObject, objectManipulator))
+            ObjectManipulatorSelectEntered?.Invoke(this, args.interactorObject);
+    }
+
+    private void OnInteractionEvidenceExited(SelectExitEventArgs args)
+    {
+        if (objectKind == SharedNetworkObjectKind.Bottle && args != null
+            && ReferenceEquals(args.interactableObject, objectManipulator))
+            ObjectManipulatorSelectExited?.Invoke(this, args.interactorObject);
     }
 
     private void NotifyVisualNetworkSpawned()

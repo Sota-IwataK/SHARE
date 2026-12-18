@@ -2,6 +2,11 @@
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
+using Unity.Robotics.ROSTCPConnector.MessageGeneration;
+using RosMessageTypes.Nav;
+using RosMessageTypes.Sensor;
+using RosMessageTypes.Std;
 using RosMessageTypes.ShareSemanticInterfaces;
 
 public sealed class PairSemanticStateReducerTests
@@ -21,7 +26,22 @@ public sealed class PairSemanticStateReducerTests
     [Test] public void U6_DuplicateSequenceIsRejected() { var r = new PairSemanticStateReducer(SharedMRParticipantId.User1); r.TryApply(State(SharedMRParticipantId.User1, 2), 10, 2, out _); Assert.IsFalse(r.TryApply(State(SharedMRParticipantId.User1, 2), 11, 3, out _)); }
     [Test] public void U7_InvalidClearsPhysicalState() { var r = new PairSemanticStateReducer(SharedMRParticipantId.User1); r.TryApply(State(SharedMRParticipantId.User1, 1, false), 10, 2, out var s); Assert.IsFalse(s.valid); Assert.IsFalse(s.holds_object); Assert.AreEqual(-1, s.held_object_id); }
     [Test] public void U8_HeldObjectIsPreserved() { var r = new PairSemanticStateReducer(SharedMRParticipantId.User1); r.TryApply(State(SharedMRParticipantId.User1, 1), 10, 2, out var s); Assert.IsTrue(s.holds_object); Assert.AreEqual(3, s.held_object_id); }
-    [Test] public void StaleClearsValidityWithoutChangingSequence() { var r = new PairSemanticStateReducer(SharedMRParticipantId.User1); r.TryApply(State(SharedMRParticipantId.User1, 7), 10, 2, out var s); s = PairSemanticStateReducer.ApplyFreshness(s, 21, 10); Assert.IsTrue(s.stale); Assert.IsFalse(s.valid); Assert.AreEqual(7, s.source_sequence); }
+    [Test] public void StaleClearsActiveSemanticStateWithoutChangingIdentityOrSequence()
+    {
+        var r = new PairSemanticStateReducer(SharedMRParticipantId.User1);
+        r.TryApply(State(SharedMRParticipantId.User1, 7), 10, 2, out var s);
+        s = PairSemanticStateReducer.ApplyFreshness(s, 21, 10);
+        Assert.IsTrue(s.stale);
+        Assert.IsFalse(s.valid);
+        Assert.IsFalse(s.holds_object);
+        Assert.IsFalse(s.grasp_candidate_valid);
+        Assert.AreEqual(-1, s.grasp_candidate_object_id);
+        Assert.IsFalse(s.held_object_valid);
+        Assert.AreEqual(-1, s.held_object_id);
+        Assert.AreEqual(SharedMRParticipantId.User1, s.participant_id);
+        Assert.AreEqual("session-a", s.session_id);
+        Assert.AreEqual(7, s.source_sequence);
+    }
 }
 
 public sealed class PairSessionPolicyTests
@@ -52,6 +72,54 @@ public sealed class PairSessionPolicyTests
         Assert.AreEqual(TaskPhase.Transfer, control.task_phase);
         Assert.AreEqual(SharedControlOwnerType.Robot, control.owner_type);
         Assert.AreEqual(2, control.owner_id); Assert.AreEqual(9, control.sequence);
+    }
+
+    [Test] public void AuthorityMigrationReconstructsCanonicalSessionAndSequence()
+    {
+        Assert.IsTrue(PairSessionPolicy.TryReconstruct(1000, true, "session-8", 143, 5000, out var policy));
+        Assert.IsFalse(policy.TryAccept("session-8", 142, 5001));
+        Assert.IsFalse(policy.TryAccept("session-8", 143, 5002));
+        Assert.IsTrue(policy.TryAccept("session-8", 144, 5003));
+    }
+
+    [Test] public void InvalidAuthorityMigrationReconstructionFailsClosed()
+    {
+        Assert.IsFalse(PairSessionPolicy.TryReconstruct(1000, true, string.Empty, 143, 5000, out var policy));
+        Assert.IsFalse(policy.TryAccept("session-8", 144, 5001));
+        Assert.IsFalse(policy.TryAccept("new-session", 0, 7000));
+    }
+
+    [Test] public void AuthorityMigrationWithoutPriorSampleAllowsFirstCanonicalBaseline()
+    {
+        Assert.IsTrue(PairSessionPolicy.TryReconstruct(1000, false, string.Empty, 0, 0, out var policy));
+        Assert.IsTrue(policy.TryAccept("session-8", 1, 1));
+    }
+
+    [Test] public void ReconnectCannotReplayOldStateAfterReconstruction()
+    {
+        Assert.IsTrue(PairSessionPolicy.TryReconstruct(1000, true, "writer-session", 88, 100, out var policy));
+        Assert.IsFalse(policy.TryAccept("writer-session", 87, 5000));
+        Assert.IsFalse(policy.TryAccept("writer-session", 88, 5001));
+        Assert.IsTrue(policy.TryAccept("writer-session", 89, 5002));
+    }
+}
+
+public sealed class RuntimeFreezeBlockerTests
+{
+    [Test] public void Ros2ActiveSubscriberMessageTypesAreRegistered()
+    {
+        Ros2MessageRegistryCompatibility.EnsureRegistered();
+        Assert.AreEqual("std_msgs/Bool", MessageRegistry.GetRosMessageName<BoolMsg>());
+        Assert.AreEqual("std_msgs/Float32", MessageRegistry.GetRosMessageName<Float32Msg>());
+        Assert.AreEqual("std_msgs/Int32", MessageRegistry.GetRosMessageName<Int32Msg>());
+        Assert.AreEqual("nav_msgs/Path", MessageRegistry.GetRosMessageName<PathMsg>());
+        Assert.AreEqual("sensor_msgs/PointCloud2", MessageRegistry.GetRosMessageName<PointCloud2Msg>());
+    }
+
+    [Test] public void HeadlessGraphicsSkipsRuntimeTmpLabel()
+    {
+        Assert.IsFalse(BottleOutOfRangeEffectController.SupportsRuntimeTextLabel(GraphicsDeviceType.Null));
+        Assert.IsTrue(BottleOutOfRangeEffectController.SupportsRuntimeTextLabel(GraphicsDeviceType.Direct3D11));
     }
 }
 public sealed class LocalHoldTopicResolverTests
@@ -137,10 +205,15 @@ public static class PairSemanticStateAutomatedVerifier
         PairSemanticStateReducerTests tests = new PairSemanticStateReducerTests();
         tests.U1_User1UpdatesPairA(); tests.U2_User2UpdatesPairB(); tests.U3_User1CannotUpdatePairB();
         tests.U4_UnassignedIsRejected(); tests.U5_OldSequenceIsRejected(); tests.U6_DuplicateSequenceIsRejected();
-        tests.U7_InvalidClearsPhysicalState(); tests.U8_HeldObjectIsPreserved(); tests.StaleClearsValidityWithoutChangingSequence();
+        tests.U7_InvalidClearsPhysicalState(); tests.U8_HeldObjectIsPreserved();
+        tests.StaleClearsActiveSemanticStateWithoutChangingIdentityOrSequence();
         PairSessionPolicyTests sessions = new PairSessionPolicyTests();
         sessions.B2_SameSessionMonotonicAndRestartPolicy(); sessions.B2_PairsHaveIndependentSessions();
         sessions.B2_SessionSwitchDoesNotMutateControlState();
+        sessions.AuthorityMigrationReconstructsCanonicalSessionAndSequence();
+        sessions.InvalidAuthorityMigrationReconstructionFailsClosed();
+        sessions.AuthorityMigrationWithoutPriorSampleAllowsFirstCanonicalBaseline();
+        sessions.ReconnectCannotReplayOldStateAfterReconstruction();
         new LocalHoldTopicResolverTests().B1_UserTopicsUseSymbolicParticipantMapping();
         LocalHoldRosMapperTests mapper = new LocalHoldRosMapperTests();
         mapper.B1_GeneratedContractAndAllFieldsMapLosslessly(); mapper.B1_IdentityAndInvalidSemanticsReachExistingReducer();

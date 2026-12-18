@@ -1,10 +1,15 @@
 // Copyright (c) Meta Platforms, Inc. and affiliates.
 
 using Meta.XR.Samples;
+#if UNITY_6000_5_OR_NEWER
+using Unity.InferenceEngine;
+using FF = Unity.InferenceEngine.Functional;
+#else
 using Unity.Sentis;
+using FF = Unity.Sentis.Functional;
+#endif
 using UnityEditor;
 using UnityEngine;
-using FF = Unity.Sentis.Functional;
 
 namespace PassthroughCameraSamples.MultiObjectDetection.Editor
 {

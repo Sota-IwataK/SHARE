@@ -439,7 +439,39 @@ namespace lilToon
 
             AddHLSLDependency(assetFolderPath, ctx);
 
+#if UNITY_6000_0_OR_NEWER
+            // Backport upstream b1b3728 (#392/#400), retaining every keyword on each line.
+            // Unity 6 treats skip_variants across SubShaders as one declaration set.
+            return RemoveDuplicateSkipVariants(sb.ToString());
+#else
             return sb.ToString();
+#endif
+        }
+
+        internal static string RemoveDuplicateSkipVariants(string source)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var output = new StringBuilder(source.Length);
+            using(var reader = new StringReader(source))
+            {
+                string line;
+                while((line = reader.ReadLine()) != null)
+                {
+                    var match = Regex.Match(line, @"^(\s*#pragma\s+skip_variants\s+)(\w+(?:[ \t]+\w+)*)([ \t]*(?://.*)?)$");
+                    if(!match.Success)
+                    {
+                        output.AppendLine(line);
+                        continue;
+                    }
+                    var keywords = new List<string>();
+                    foreach(Match keyword in Regex.Matches(match.Groups[2].Value, @"\w+"))
+                        if(seen.Add(keyword.Value)) keywords.Add(keyword.Value);
+                    if(keywords.Count != 0)
+                        output.Append(match.Groups[1].Value).Append(string.Join(" ", keywords))
+                            .AppendLine(match.Groups[3].Value);
+                }
+            }
+            return output.ToString();
         }
 
         public static string UnpackContainer(string assetPath, AssetImportContext ctx = null)

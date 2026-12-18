@@ -323,13 +323,13 @@ public sealed class CanonicalBottleIdentityTransportTests
         GameObject firstObject = new GameObject("CanonicalBindingTestRespawnFirst");
         CanonicalBottleBinding first = firstObject.AddComponent<CanonicalBottleBinding>();
         Assert.IsTrue(first.TryApplyObservation(observation, out _, out _));
-        int firstInstanceId = firstObject.GetInstanceID();
+        string firstInstanceId = UnityObjectIdentity.DiagnosticId(firstObject);
         UnityEngine.Object.DestroyImmediate(firstObject);
 
         GameObject secondObject = new GameObject("CanonicalBindingTestRespawnSecond");
         CanonicalBottleBinding second = secondObject.AddComponent<CanonicalBottleBinding>();
         Assert.IsTrue(second.TryApplyObservation(observation, out _, out _));
-        Assert.AreNotEqual(firstInstanceId, secondObject.GetInstanceID());
+        Assert.AreNotEqual(firstInstanceId, UnityObjectIdentity.DiagnosticId(secondObject));
         Assert.AreEqual(observation.Identity, second.Identity);
     }
 

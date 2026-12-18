@@ -863,7 +863,7 @@ public class PhotonSharedBottleSpawner : MonoBehaviour, ICanonicalBottleObservat
             RegisterObservedBottle(spawned, true);
             Debug.Log("[PhotonSharedBottleSpawner] Shared bottle spawned"
                 + " networkId=" + FormatNetworkId(spawned)
-                + " instanceId=" + spawned.GetInstanceID());
+                + " instanceId=" + UnityObjectIdentity.DiagnosticId(spawned));
             return spawned.GetComponent<NetworkedSharedSceneObject>();
         }
         catch (Exception ex)

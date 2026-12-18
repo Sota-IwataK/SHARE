@@ -8,7 +8,7 @@ using Unity.Robotics.ROSTCPConnector.MessageGeneration;
 public static class P103B01CFormalRosMessageGenerator
 {
     private const string Source = @"C:\Users\23044\shear_ws_ros_lf\src\share_semantic_interfaces\msg\LocalHoldState.msg";
-    private const string ExpectedSha256 = "3AE5244682F82FAE65E56DFEE0E61975D5CADAB1EB47AB191F3C01B9FF365CB3";
+    private const string ExpectedSha256 = "AFA981C9D16FBE845982EC22C24D88A5B04F7CD9EB813FFE67099EE6265BCE55";
 
     [MenuItem("SHARE/P1-03B-01C/Generate Formal LocalHoldState Message")]
     public static void Generate()

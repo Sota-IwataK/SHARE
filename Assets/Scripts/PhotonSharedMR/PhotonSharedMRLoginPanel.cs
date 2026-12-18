@@ -443,6 +443,14 @@ public class PhotonSharedMRLoginPanel : MonoBehaviour
             return false;
         }
 
+        if (ShareInputSession.Managed && ShareInputSession.Profile != null
+            && settings.participantId != ShareInputSession.Profile.Participant)
+        {
+            SetError("This Quest profile requires " + ShareInputSession.Profile.participant + ".");
+            Debug.LogWarning("[ShareInput] Join rejected: participant does not match the device profile.");
+            return false;
+        }
+
         if (!Enum.IsDefined(typeof(SharedMRRobotTarget), settings.robotTarget))
         {
             SetError("RobotTarget is invalid.");

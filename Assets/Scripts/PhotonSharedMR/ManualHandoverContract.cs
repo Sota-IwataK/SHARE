@@ -20,7 +20,22 @@ public enum ManualHandoverValidationResult
     AuthoritySequenceExhausted = 15,
     AuthorityStateInvalid = 16,
     TransportCapacityExceeded = 17,
-    SessionRetired = 18
+    SessionRetired = 18,
+    WrongPhase = 19,
+    NoActiveSession = 20,
+    EvidenceMissing = 21,
+    EvidenceStale = 22,
+    EvidenceNonAuthoritative = 23,
+    IdentityUnavailable = 24,
+    IdentityMismatch = 25,
+    GiverNotHolding = 26,
+    ReceiverNotHolding = 27,
+    ReceiverLostHold = 28,
+    OwnershipUnavailable = 29,
+    OwnershipMismatch = 30,
+    StabilityWindowNotMet = 31,
+    FailureLatched = 32,
+    GiverStillHolding = 33
 }
 
 /// <summary>Immutable run/trial-scoped giver and receiver assignment.</summary>
@@ -276,6 +291,14 @@ public sealed class ManualHandoverEventLatch
 /// </summary>
 public static class ManualHandoverOwnershipSemantics
 {
+    /// <summary>Validates the actual owner when a new handover session selects its giver.</summary>
+    public static bool IsCurrentGiverOwner(SharedControlState control, ManualHandoverSession session)
+    {
+        return session.IsValid && control.owner_type == SharedControlOwnerType.Robot
+            && control.owner_id == session.RoleBinding.GiverRobotId;
+    }
+
+    /// <summary>Legacy pre-handover expectation; not valid for post-completion Independent.</summary>
     public static bool TryGetExpectedRobotOwner(
         TaskPhase phase,
         ManualHandoverRoleBinding roles,

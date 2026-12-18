@@ -28,6 +28,12 @@ namespace RosMessageTypes.ShareSemanticInterfaces
         public long grasp_candidate_object_id;
         public bool held_object_valid;
         public long held_object_id;
+        //  Last canonical identity formally committed in this local hold lifecycle.
+        //  It remains valid after a normal release; it is not equivalent to holds_object.
+        public bool canonical_held_valid;
+        public string canonical_held_source_id;
+        public string canonical_held_session_id;
+        public ulong canonical_held_object_id;
         public bool close_intent_valid;
         public bool close_intent;
         public bool intermediate_stop_valid;
@@ -66,6 +72,10 @@ namespace RosMessageTypes.ShareSemanticInterfaces
             this.grasp_candidate_object_id = 0;
             this.held_object_valid = false;
             this.held_object_id = 0;
+            this.canonical_held_valid = false;
+            this.canonical_held_source_id = "";
+            this.canonical_held_session_id = "";
+            this.canonical_held_object_id = 0;
             this.close_intent_valid = false;
             this.close_intent = false;
             this.intermediate_stop_valid = false;
@@ -90,7 +100,7 @@ namespace RosMessageTypes.ShareSemanticInterfaces
             this.stale_inputs = new string[0];
         }
 
-        public LocalHoldStateMsg(string participant_id, string session_id, ulong sequence, bool source_timestamp_valid, ulong source_timestamp_ns, bool valid, bool holds_object, bool grasp_candidate_valid, long grasp_candidate_object_id, bool held_object_valid, long held_object_id, bool close_intent_valid, bool close_intent, bool intermediate_stop_valid, bool intermediate_stop, bool bottle_near_ee_valid, bool bottle_near_ee, bool load_detected_available, bool load_detected_valid, bool load_detected, bool main_condition, bool bottle_ee_distance_valid, double bottle_ee_distance, bool gripper_actual_position_valid, double gripper_actual_position, bool last_transition_time_valid, ulong last_transition_time_ns, string invalid_reason, string load_invalid_reason, string[] input_age_names, bool[] input_age_valid, long[] input_ages_ns, string[] stale_inputs)
+        public LocalHoldStateMsg(string participant_id, string session_id, ulong sequence, bool source_timestamp_valid, ulong source_timestamp_ns, bool valid, bool holds_object, bool grasp_candidate_valid, long grasp_candidate_object_id, bool held_object_valid, long held_object_id, bool canonical_held_valid, string canonical_held_source_id, string canonical_held_session_id, ulong canonical_held_object_id, bool close_intent_valid, bool close_intent, bool intermediate_stop_valid, bool intermediate_stop, bool bottle_near_ee_valid, bool bottle_near_ee, bool load_detected_available, bool load_detected_valid, bool load_detected, bool main_condition, bool bottle_ee_distance_valid, double bottle_ee_distance, bool gripper_actual_position_valid, double gripper_actual_position, bool last_transition_time_valid, ulong last_transition_time_ns, string invalid_reason, string load_invalid_reason, string[] input_age_names, bool[] input_age_valid, long[] input_ages_ns, string[] stale_inputs)
         {
             this.participant_id = participant_id;
             this.session_id = session_id;
@@ -103,6 +113,10 @@ namespace RosMessageTypes.ShareSemanticInterfaces
             this.grasp_candidate_object_id = grasp_candidate_object_id;
             this.held_object_valid = held_object_valid;
             this.held_object_id = held_object_id;
+            this.canonical_held_valid = canonical_held_valid;
+            this.canonical_held_source_id = canonical_held_source_id;
+            this.canonical_held_session_id = canonical_held_session_id;
+            this.canonical_held_object_id = canonical_held_object_id;
             this.close_intent_valid = close_intent_valid;
             this.close_intent = close_intent;
             this.intermediate_stop_valid = intermediate_stop_valid;
@@ -142,6 +156,10 @@ namespace RosMessageTypes.ShareSemanticInterfaces
             deserializer.Read(out this.grasp_candidate_object_id);
             deserializer.Read(out this.held_object_valid);
             deserializer.Read(out this.held_object_id);
+            deserializer.Read(out this.canonical_held_valid);
+            deserializer.Read(out this.canonical_held_source_id);
+            deserializer.Read(out this.canonical_held_session_id);
+            deserializer.Read(out this.canonical_held_object_id);
             deserializer.Read(out this.close_intent_valid);
             deserializer.Read(out this.close_intent);
             deserializer.Read(out this.intermediate_stop_valid);
@@ -179,6 +197,10 @@ namespace RosMessageTypes.ShareSemanticInterfaces
             serializer.Write(this.grasp_candidate_object_id);
             serializer.Write(this.held_object_valid);
             serializer.Write(this.held_object_id);
+            serializer.Write(this.canonical_held_valid);
+            serializer.Write(this.canonical_held_source_id);
+            serializer.Write(this.canonical_held_session_id);
+            serializer.Write(this.canonical_held_object_id);
             serializer.Write(this.close_intent_valid);
             serializer.Write(this.close_intent);
             serializer.Write(this.intermediate_stop_valid);
@@ -221,6 +243,10 @@ namespace RosMessageTypes.ShareSemanticInterfaces
             "\ngrasp_candidate_object_id: " + grasp_candidate_object_id.ToString() +
             "\nheld_object_valid: " + held_object_valid.ToString() +
             "\nheld_object_id: " + held_object_id.ToString() +
+            "\ncanonical_held_valid: " + canonical_held_valid.ToString() +
+            "\ncanonical_held_source_id: " + canonical_held_source_id.ToString() +
+            "\ncanonical_held_session_id: " + canonical_held_session_id.ToString() +
+            "\ncanonical_held_object_id: " + canonical_held_object_id.ToString() +
             "\nclose_intent_valid: " + close_intent_valid.ToString() +
             "\nclose_intent: " + close_intent.ToString() +
             "\nintermediate_stop_valid: " + intermediate_stop_valid.ToString() +

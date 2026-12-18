@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "calibration_id": "",
+  "status": "CALIBRATION_BLOCKED",
+  "units": "metres",
+  "transform_notation": "T_target_source maps source point into target coordinates; column vectors; quaternion xyzw",
+  "camera_mount": {"location": "AMIR_body", "evidence": "User report: AMIR本体 TCP", "measured_extrinsic": false},
+  "measurement_point": {"id": "", "verified": false, "evidence": "", "mr_point_local_m": null, "physical_point_definition": ""},
+  "camera_intrinsics": {"verified": false, "frame_id": "", "k": null, "d": null, "evidence": "Observed CameraInfo is recorded separately in ROS metadata"},
+  "base_from_camera": {"verified": false, "source_frame": "", "target_frame": "", "translation_m": null, "rotation_xyzw": null, "evidence": ""},
+  "ros_reference_from_base": {"verified": false, "time_varying": true, "tf_topic": "/tf", "evidence": "Require TF at each source acquisition stamp, never latest TF"},
+  "unity_a_from_ros_reference": {"verified": false, "axis_convention": "", "translation_m": null, "rotation_xyzw": null, "evidence": "Separate ROS/Unity handedness conversion from rigid registration"},
+  "unity_a_from_unity_b": {"verified": false, "translation_m": null, "rotation_xyzw": null, "evidence": "Photon numerical coordinates alone do not prove physical alignment"},
+  "operator_a_center_eye": {"verified": false, "transform_path": "", "tracking_origin": "", "evidence": ""},
+  "clock_sync": {"verified": false, "offset_to_common_ns": null, "uncertainty_ns": null, "evidence": "Capture UTC is not source acquisition time"},
+  "remote_hmd_timing": {"verified": false, "source_acquisition_stamp_available": false, "age_bound_ns": null, "evidence": "Existing HeadPosition carries no source acquisition stamp"},
+  "existing_display_settings": {"apply_from_this_file": false, "positionScale_observed": 1, "bottleDisplayOffsetWorld_observed_m": [0, -0.1, 0.15], "evidence": "Source settings only; logger records actual runtime values and never applies these"}
+}
