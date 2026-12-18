@@ -24,7 +24,7 @@ $runFolder=Join-Path $PSScriptRoot ('runs\'+(Get-Date -Format 'yyyyMMdd_HHmmss_f
 New-Item -ItemType Directory -Path $runFolder | Out-Null
 $devices=@(
     @{quest='A';serial='340YC10G7L02HH';participant='User1';metaUsername='seki.lab';rosIp='192.168.11.47'},
-    @{quest='B';serial='340YC10H0807SR';participant='User2';metaUsername='Sir0_y_k';rosIp='192.168.11.30'}
+    @{quest='B';serial='340YC10H0807SR';participant='User2';metaUsername='Sir0_y_k';rosIp='192.168.11.18'}
 )
 function Invoke-Adb([string[]]$AdbArgs) {
     # Windows PowerShell wraps native stderr in ErrorRecord even when adb succeeds.

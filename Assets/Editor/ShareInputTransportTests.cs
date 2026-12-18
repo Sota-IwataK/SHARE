@@ -27,10 +27,10 @@ public sealed class ShareInputTransportTests
         testId="INPUT2X2-20261120_144300",stage="T1",quest=quest,
         serial=quest=="A"?"340YC10G7L02HH":"340YC10H0807SR",
         participant=quest=="A"?"User1":"User2",metaUsername=quest=="A"?"seki.lab":"Sir0_y_k",
-        rosIp=quest=="A"?"192.168.11.47":"192.168.11.30",room="SHARE-MR-Room",armInputs=true
+        rosIp=quest=="A"?"192.168.11.47":"192.168.11.18",room="SHARE-MR-Room",armInputs=true
     };
     [TestCase("A","user_1","192.168.11.47")]
-    [TestCase("B","user_2","192.168.11.30")]
+    [TestCase("B","user_2","192.168.11.18")]
     public void ProfilesBindConfirmedIdentityAndAllThreeTopics(string quest,string user,string ip)
     {
         var p=Profile(quest); Assert.IsTrue(p.Validate(out string reason),reason); Assert.AreEqual(ip,p.rosIp);
@@ -38,7 +38,7 @@ public sealed class ShareInputTransportTests
         Assert.AreEqual("/share/users/"+user+"/palm_pose",RosTopicProvider.BuildSharedTopic(actual,RosInputTopicKey.PalmPose));
         Assert.AreEqual("/share/users/"+user+"/gripper_cmd",RosTopicProvider.BuildSharedTopic(actual,RosInputTopicKey.GripperCommand));
         Assert.AreEqual("/share/users/"+user+"/right_hand_mecanum_input",RosTopicProvider.BuildSharedTopic(actual,RosInputTopicKey.RightHandMecanumInput));
-        p.rosIp=quest=="A"?"192.168.11.30":"192.168.11.47"; Assert.IsFalse(p.Validate(out _));
+        p.rosIp=quest=="A"?"192.168.11.18":"192.168.11.47"; Assert.IsFalse(p.Validate(out _));
     }
     [Test] public void SoloWithUnjoinedBootstrapResolvesLegacyWithoutCreatingRunner()
     {

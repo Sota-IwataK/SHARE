@@ -105,3 +105,7 @@ InitTestScene*.unity*
 
 # Auto-generated scenes by play mode tests
 /[Aa]ssets/[Ii]nit[Tt]est[Ss]cene*.unity*
+
+# Generated XR settings and device verification output
+/Assets/XR/Temp/
+/Diagnostics/Input2x2/runs/

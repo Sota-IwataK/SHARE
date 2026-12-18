@@ -60,7 +60,9 @@ public static class ShareInputBuild
                 buildGuid=report.summary.guid.ToString(),utc=DateTimeOffset.UtcNow.ToString("o"),apk=apk,
                 package=PackageId,scene=ScenePath,mainSha256=Hash("Assets/Scenes/main.unity"),sceneSha256=Hash(ScenePath),
                 apkSha256=File.Exists(apk)?Hash(apk):null,metaCore="209.0.0",mruk="209.0.0",fusion="2.0.12.0",
-                rosConnector="0.7.1-preview (embedded patch)",profileA="User1 -> 192.168.11.47:10000",profileB="User2 -> 192.168.11.30:10000" };
+                rosConnector="0.7.1-preview (embedded patch)",
+                profileA=$"User1 -> {ShareInputProfile.QuestARosIp}:10000",
+                profileB=$"User2 -> {ShareInputProfile.QuestBRosIp}:10000" };
             string resultPath=apk+".build.json"; if(File.Exists(resultPath)) throw new IOException("Evidence path already exists.");
             File.WriteAllText(resultPath,JsonUtility.ToJson(evidence,true)); Debug.Log("[ShareInputBuild] "+JsonUtility.ToJson(evidence));
             if(report.summary.result!=BuildResult.Succeeded || report.summary.totalErrors!=0) throw new InvalidOperationException("Android build failed.");

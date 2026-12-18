@@ -5,6 +5,9 @@ using System.Text.RegularExpressions;
 [Serializable]
 public sealed class ShareInputProfile
 {
+    public const string QuestARosIp = "192.168.11.47";
+    public const string QuestBRosIp = "192.168.11.18";
+
     public int schemaVersion = 1;
     public string testId, stage = "T0", quest, serial, participant, metaUsername, rosIp;
     public int rosPort = 10000;
@@ -27,13 +30,13 @@ public sealed class ShareInputProfile
         else if (rosPort != 10000) reason = "The approved ROS port is 10000.";
         else if (quest == "A")
         {
-            if (serial != "340YC10G7L02HH" || participant != "User1" || rosIp != "192.168.11.47"
-                || metaUsername != "seki.lab") reason = "Quest A requires L02HH / User1 / seki.lab / 192.168.11.47.";
+            if (serial != "340YC10G7L02HH" || participant != "User1" || rosIp != QuestARosIp
+                || metaUsername != "seki.lab") reason = "Quest A requires L02HH / User1 / seki.lab / " + QuestARosIp + ".";
         }
         else if (quest == "B")
         {
-            if (serial != "340YC10H0807SR" || participant != "User2" || rosIp != "192.168.11.30"
-                || metaUsername != "Sir0_y_k") reason = "Quest B requires 807SR / User2 / Sir0_y_k / 192.168.11.30.";
+            if (serial != "340YC10H0807SR" || participant != "User2" || rosIp != QuestBRosIp
+                || metaUsername != "Sir0_y_k") reason = "Quest B requires 807SR / User2 / Sir0_y_k / " + QuestBRosIp + ".";
         }
         else reason = "Quest must be A or B.";
         return reason.Length == 0;

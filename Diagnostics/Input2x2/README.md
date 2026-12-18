@@ -5,7 +5,7 @@ Build/test ID: `INPUT2X2-20261120_144300`. Use Unity **6000.5.1f1**.
 | Quest | Serial | Meta label | Participant | ROS Endpoint |
 |---|---|---|---|---|
 | A | 340YC10G7L02HH | seki.lab | User1 | 192.168.11.47:10000 |
-| B | 340YC10H0807SR | Sir0_y_k | User2 | 192.168.11.30:10000 |
+| B | 340YC10H0807SR | Sir0_y_k | User2 | 192.168.11.18:10000 |
 
 One APK serves both devices. The per-device JSON is placed in the package's external files directory before launch. Missing, invalid or mismatched profiles block the three input channels. Identity/IP/test-ID changes require restarting the app. Profile labels are user-confirmed identities; the installer checks the actual ADB serial. No Meta account lookup is performed.
 
@@ -28,7 +28,7 @@ Both PCs must remain receive-only with robot control outputs isolated for transp
 |---|---|---|
 | T0 | Stop both normal apps | Baseline graph, existing publishers, subscriptions |
 | T1 | A only, User1 to .47 | Palm, deliberate open/close, Mecanum ACTIVE and STOP |
-| T2 | B only, User2 to .30 | Same three channels |
+| T2 | B only, User2 to .18 | Same three channels |
 | T3 | Stop both; A joins, then B joins | Confirm same room, unique IDs, no gap at remote join |
 | T4 | Stop both; B joins, then A joins | Reverse order, same checks |
 | T5 | Leave/rejoin via English HUD, then ROS Reconnect | New runner, no foreign-topic fallback, gripper resync, STOP before ACTIVE |

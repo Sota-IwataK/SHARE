@@ -1,4 +1,6 @@
-# SHARE
+# SHARE Unity 2×2
+
+Install Git LFS before checking out this project. Run `git lfs pull` if the checkout still contains LFS pointer files.
 
 Use **Unity 6.5 / 6000.5.1f1** (`0d9463e84828`), as pinned in `ProjectSettings/ProjectVersion.txt`. Open this worktree in Unity Hub with that Editor, or run the checked launcher in Windows PowerShell.
 
@@ -12,4 +14,6 @@ Package versions are locked in `Packages/packages-lock.json`. Keep the embedded 
 
 If a cache rebuild is needed, close Unity and move `Library` to a separate backup path before reopening with 6000.5.1f1. Preserve prior Libraries and APKs for rollback.
 
-Open `Assets/Scenes/main.unity` for the original scene. The 2×2 integration build prepares `Assets/Scenes/main_input_2x2.unity` with the colocation network record. See [Quest profiles and verification](Diagnostics/Input2x2/README.md).
+The default scene in Build Profiles is `Assets/Scenes/main_input_2x2.unity`. Open that scene in the Editor for 2×2 development. The `ShareInputBuild.BuildAndroid` entry point builds it for Quest and accepts `-shareInputApk <path>` for the output APK.
+
+See [Quest profiles and verification](Diagnostics/Input2x2/README.md) and the [confirmed Quest assignments](evaluation/quest_device_assignments.json).

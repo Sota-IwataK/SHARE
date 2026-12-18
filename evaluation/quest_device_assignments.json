@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "confirmed_on": "2026-12-18",
+  "confirmed_by": "user",
+  "scope": "future_installations",
+  "unity_editor": "6000.5.1f1",
+  "package": "com.DefaultCompany.MRTKv3IRTMRO",
+  "devices": [
+    {
+      "quest": "A",
+      "adb_serial": "340YC10G7L02HH",
+      "meta_username": "seki.lab",
+      "ros_ip": "192.168.11.47",
+      "ros_port": 10000,
+      "apk_filename": "SHARE_ROS_47.apk"
+    },
+    {
+      "quest": "B",
+      "adb_serial": "340YC10H0807SR",
+      "meta_username": "Sir0_y_k",
+      "ros_ip": "192.168.11.18",
+      "ros_port": 10000,
+      "apk_filename": "SHARE_ROS_18.apk"
+    }
+  ]
+}
